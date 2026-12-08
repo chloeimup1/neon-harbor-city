@@ -476,6 +476,52 @@ function groundSurfaceAt(x, z){
   var hsh = Math.abs(Math.sin(bx*127.1 + bz*311.7)*43758.5453) % 1;
   return hsh < 0.55 ? {name:"grass", color:GROUND_COLS.grass} : {name:"earth", color:GROUND_COLS.earth};
 }
+/* Window panes, mirroring the building shader. A pane's color depends
+   only on its cell (column, row), the building seed, the facade style,
+   and day/night — never on where inside the pane you look — so a lit
+   window is one clean flat pane of warm glass. The hash is sine-free
+   on purpose: the old sin-based hash is numerically unstable at
+   shader mediump precision (large-argument sin, then fract of a huge
+   product), which made pane fills break into gold-black speckle on
+   real hardware. This hash keeps its inputs small and behaves the
+   same in the shader and here. */
+function cellHash(x, y){
+  function fr(v){ return v - Math.floor(v); }
+  var px = fr(x*0.1031), py = fr(y*0.1031), pz = fr(x*0.1031);
+  var d = px*(py+33.33) + py*(pz+33.33) + pz*(px+33.33);
+  return fr((px+d + py+d) * (pz+d));
+}
+var WINDOW_CELLS = {1:[2.1,3.5], 2:[3.6,4.0], 3:[4.6,4.4], 4:[3.3,3.8], 5:[2.9,3.6]};
+/* Which window cell a facade-local point falls in, mirroring the
+   shader's fit: whole cells only, centred, top row below the eaves. */
+function windowCellAt(style, u, v, wallW, wallH){
+  var cell = WINDOW_CELLS[style] || WINDOW_CELLS[4];
+  var cols = Math.max(1, Math.floor((wallW-1.6)/cell[0]));
+  var rows = Math.max(1, Math.floor((wallH-1.0)/cell[1]));
+  var ox = (wallW - cols*cell[0])*0.5;
+  var oy = wallH - 1.0 - rows*cell[1];
+  var gx = (u-ox)/cell[0], gy = (v-oy)/cell[1];
+  var cx = Math.floor(gx), cy = Math.floor(gy);
+  var fx = gx-cx, fy = gy-cy;
+  var inPane = cx>=0 && cx<cols && cy>=0 && cy<rows && fx>=0.24 && fx<=0.76 && fy>=0.26 && fy<=0.74;
+  return {cx:cx, cy:cy, cols:cols, rows:rows, fx:fx, fy:fy, inPane:inPane};
+}
+/* Flat pane color for one window cell (null = no window in this cell,
+   warehouses only). night runs 0 (day) to 1 (night). */
+function windowPaneColor(style, cx, cy, seed, night){
+  if(style===3 && cellHash(cx*3.1+seed, cy*3.1+seed) < 0.55) return null;
+  var hx = cx + seed*1.31, hy = cy + seed*2.17;
+  var rowLit = style===1 ? true : cellHash(cy*1.3 + seed*0.71, seed*0.7 + 4.7) > 0.22;
+  var thr = style===1 ? 0.48 : (style===3 ? 0.42 : 0.34);
+  var lit = cellHash(hx, hy) > thr && rowLit;
+  var day = style===1 ? [0.30,0.46,0.62] : [0.22,0.33,0.46];
+  var warm = 0.92 + 0.16*cellHash(hx+19.19, hy+7.73);
+  var nightCol = lit ? [0.98*warm, 0.76*warm, 0.44*warm] : [0.06,0.08,0.13];
+  return {lit:lit, color:[
+    day[0] + (nightCol[0]-day[0])*night,
+    day[1] + (nightCol[1]-day[1])*night,
+    day[2] + (nightCol[2]-day[2])*night]};
+}
 /* Walking stays on land: the shore, the lighthouse pier, and the ring
    causeway are walkable; open water pushes you back to the edge. */
 function clampWalkingToLand(x, z){
@@ -643,6 +689,7 @@ if(typeof module!=="undefined" && module.exports){
     buildingClearOfRoads:buildingClearOfRoads, trafficLightState:trafficLightState, avenueStopLines:avenueStopLines,
     resolveCollision:resolveCollision, nearestLandmark:nearestLandmark, stepPlayer:stepPlayer,
     GROUND_COLS:GROUND_COLS, groundSurfaceAt:groundSurfaceAt, clampWalkingToLand:clampWalkingToLand,
+    cellHash:cellHash, WINDOW_CELLS:WINDOW_CELLS, windowCellAt:windowCellAt, windowPaneColor:windowPaneColor,
     crosswalkStripes:crosswalkStripes, trafficLightHeads:trafficLightHeads,
     stepCars:stepCars, stepBoats:stepBoats, carPosition:carPosition};
 }
@@ -675,11 +722,18 @@ var VS = [
 ].join("\n");
 
 var FS = [
+"#ifdef GL_FRAGMENT_PRECISION_HIGH",
+"precision highp float;",
+"#else",
 "precision mediump float;",
+"#endif",
 "varying vec3 vNor; varying vec3 vCol; varying vec3 vWin; varying vec3 vWorld; varying float vDist; varying vec4 vFace;",
 "uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmb; uniform vec3 uFogCol;",
 "uniform float uFogNear; uniform float uFogFar; uniform float uNight; uniform float uTime; uniform vec3 uTint;",
-"float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }",
+"// Sine-free cell hash: stable at mediump precision, unlike the old",
+"// sin-based hash whose large-argument sin + fract of a huge product",
+"// broke pane fills into speckle on real hardware.",
+"float cellHash(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*0.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }",
 "void main(){",
 "  vec3 n = normalize(vNor);",
 "  float diff = max(dot(n, normalize(uSunDir)), 0.0);",
@@ -696,28 +750,44 @@ var FS = [
 "    float oy = vFace.w - 1.0 - rows*cell.y;  // top row stops below the eaves",
 "    vec2 g = vec2((vFace.x-ox)/cell.x, (vFace.y-oy)/cell.y);",
 "    vec2 id = floor(g);",
-"    vec2 f = fract(g);",
-"    float inGrid = step(0.0,g.x)*step(g.x,cols)*step(0.0,g.y)*step(g.y,rows);",
-"    float win = inGrid * step(0.24,f.x)*step(f.x,0.76)*step(0.26,f.y)*step(f.y,0.74);",
-"    win *= 1.0 - 0.35*smoothstep(200.0, 340.0, vDist);",  // ease distant shimmer
-"    if(style>2.5 && style<3.5) win *= step(0.55, hash(id*3.1 + vWin.y));",  // warehouses: sparse high windows
-"    // calmer lit pattern for houses: whole floors tend to light together",
-"    float rowLit = style<1.5 ? 1.0 : step(0.30, hash(vec2(id.y*1.3, vWin.y*0.7)));",
-"    float lit = step(style<2.5?0.5:0.42, hash(id*1.7 + vWin.y*3.0)) * rowLit;",
+"    vec2 f = g - id;",
+"    float inGrid = step(0.0,id.x)*step(id.x,cols-1.0)*step(0.0,id.y)*step(id.y,rows-1.0);",
+"    // pane-local coords: 0..1 across the glass, for frame and mullion",
+"    vec2 pf = (f - vec2(0.24,0.26)) / vec2(0.52,0.48);",
+"    float paneMask = smoothstep(-0.03,0.03,pf.x)*(1.0-smoothstep(0.97,1.03,pf.x))*smoothstep(-0.03,0.03,pf.y)*(1.0-smoothstep(0.97,1.03,pf.y));",
+"    float win = inGrid * paneMask;",
+"    if(style>2.5 && style<3.5) win *= step(0.55, cellHash(id*3.1 + vWin.y));",  // warehouses: sparse high windows
+"    // Pane fill is flat by construction: it depends only on the cell",
+"    // id, the building seed, and the style — never on the pixel's",
+"    // position inside the pane or its distance — so a lit window is",
+"    // one clean pane of warm glass. Houses light floor by floor.",
+"    vec2 hp = id + vec2(vWin.y*1.31, vWin.y*2.17);",
+"    float rowLit = style<1.5 ? 1.0 : step(0.22, cellHash(vec2(id.y*1.3 + vWin.y*0.71, vWin.y*0.7 + 4.7)));",
+"    float thr = style<1.5 ? 0.48 : (style>2.5 && style<3.5 ? 0.42 : 0.34);",
+"    float lit = step(thr, cellHash(hp)) * rowLit;",
+"    float warm = 0.92 + 0.16*cellHash(hp + vec2(19.19,7.73));",
 "    vec3 glassDay = style<1.5 ? vec3(0.30,0.46,0.62) : vec3(0.22,0.33,0.46);",
-"    vec3 glassNight = mix(vec3(0.06,0.08,0.13), vec3(0.98,0.76,0.44)*(0.85+0.3*hash(id*2.3+vWin.y)), lit);",
-"    vec3 glass = mix(glassDay, glassNight, uNight);",
-"    col = mix(col, glass*(0.35+0.65*diff) + glass*uNight*lit*0.55, win*0.92);",
-"    // ground-floor shopfronts: dark glass band + a stripe of sign color",
+"    vec3 glassNight = mix(vec3(0.06,0.08,0.13), vec3(0.98,0.76,0.44)*warm, lit);",
+"    vec3 paneCol = mix(glassDay*(0.35+0.65*diff), glassNight, uNight);",
+"    // frame and cross mullion, drawn from pane-local coords with",
+"    // smooth edges so the lines stay clean at any distance",
+"    float frameEdge = min(min(pf.x,1.0-pf.x), min(pf.y,1.0-pf.y));",
+"    float frameM = 1.0 - smoothstep(0.04,0.09,frameEdge);",
+"    float mullX = 1.0 - smoothstep(0.025,0.055,abs(pf.x-0.5));",
+"    float mullY = 1.0 - smoothstep(0.025,0.055,abs(pf.y-0.5));",
+"    vec3 frameCol = vec3(0.18,0.16,0.14) * mix(0.35+0.65*diff, 0.55, uNight);",
+"    paneCol = mix(paneCol, frameCol, max(frameM, max(mullX,mullY))*0.9);",
+"    col = mix(col, paneCol, win*0.96);",
+"    // ground-floor shopfronts: flat glass band + a stripe of sign color",
 "    float shop = step(vWorld.y, 3.1) * step(0.5, style) * (style<3.5 ? 1.0 : 0.35);",
-"    float pane = step(0.12,f.x)*step(f.x,0.88);",
+"    float shopPane = smoothstep(0.10,0.15,f.x)*(1.0-smoothstep(0.85,0.90,f.x));",
 "    vec3 shopCol = mix(vec3(0.16,0.22,0.28), vec3(1.0,0.72,0.38), uNight*0.75);",
-"    col = mix(col, shopCol, shop*pane*0.85);",
+"    col = mix(col, shopCol, shop*shopPane*0.85);",
 "    float signBand = step(2.7, vWorld.y) * step(vWorld.y, 3.1) * step(0.5, style);",
-"    vec3 signCol = vec3(0.5+0.5*hash(vec2(vWin.y,3.0)), 0.35+0.4*hash(vec2(vWin.y,7.0)), 0.55);",
+"    vec3 signCol = vec3(0.5+0.5*cellHash(vec2(vWin.y,3.0)), 0.35+0.4*cellHash(vec2(vWin.y,7.0)), 0.55);",
 "    col = mix(col, signCol*(0.5+0.7*uNight), signBand*0.8);",
 "    // warehouse loading doors",
-"    float door = step(vWorld.y, 4.2) * step(2.5, style) * step(style, 3.5) * step(0.3,f.x)*step(f.x,0.7);",
+"    float door = step(vWorld.y, 4.2) * step(2.5, style) * step(style, 3.5) * smoothstep(0.28,0.33,f.x)*(1.0-smoothstep(0.67,0.72,f.x));",
 "    col = mix(col, vec3(0.20,0.22,0.24), door*0.7);",
 "  }",
 "  if(n.y > 0.9) col *= 0.9;",
