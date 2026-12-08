@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Neon Harbor City — 3D City Explorer</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#0b1020;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#eef2ff;-webkit-user-select:none;user-select:none}
+  #gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  .hud{position:absolute;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.55)}
+  #title{top:12px;left:14px}
+  #title h1{margin:0;font-size:20px;letter-spacing:.5px;font-weight:800}
+  #title h1 span{color:#ffd166}
+  #district{font-size:13px;opacity:.92;margin-top:2px}
+  #district b{color:#8ecae6}
+  #compass{top:12px;left:50%;transform:translateX(-50%);font-size:13px;font-weight:700;letter-spacing:2px;background:rgba(10,16,32,.45);padding:5px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.18)}
+  #minimapWrap{top:12px;right:12px;text-align:center}
+  #minimap{width:132px;height:132px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(8,12,24,.6)}
+  #minimapWrap div{font-size:11px;opacity:.85;margin-top:3px}
+  #help{left:14px;bottom:12px;font-size:12.5px;line-height:1.55;background:rgba(10,16,32,.5);padding:9px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.15);max-width:300px}
+  #help b{color:#ffd166}
+  #card{left:50%;bottom:84px;transform:translateX(-50%);width:min(430px,92vw);background:rgba(10,16,32,.82);border:1px solid rgba(255,209,102,.45);border-radius:16px;padding:14px 16px;pointer-events:auto;display:none;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+  #card h2{margin:0 0 4px;font-size:18px;color:#ffd166}
+  #card p{margin:0;font-size:13.5px;line-height:1.5;opacity:.95}
+  #card .tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;background:#1d3557;color:#a8dadc;margin-bottom:6px}
+  #toast{left:50%;top:64px;transform:translateX(-50%);font-size:14px;font-weight:700;background:rgba(10,16,32,.6);padding:7px 16px;border-radius:999px;border:1px solid rgba(255,255,255,.2);opacity:0;transition:opacity .35s}
+  #cross{left:50%;top:50%;transform:translate(-50%,-50%);font-size:16px;opacity:.75}
+  #btns{right:12px;bottom:12px;display:flex;gap:8px;pointer-events:auto}
+  .btn{background:rgba(10,16,32,.65);border:1px solid rgba(255,255,255,.25);color:#eef2ff;border-radius:12px;padding:9px 12px;font-size:13px;font-weight:700;cursor:pointer}
+  .btn:active{background:#1d3557}
+  #start{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(180deg,rgba(6,10,22,.55),rgba(6,10,22,.78));text-align:center;padding:20px}
+  #start h1{font-size:clamp(28px,6vw,52px);margin:0 0 6px;font-weight:900}
+  #start h1 span{color:#ffd166}
+  #start p{max-width:560px;line-height:1.6;font-size:15px;opacity:.95;margin:4px 0}
+  #startBtn{margin-top:16px;font-size:17px;padding:13px 30px;border-radius:999px;border:none;background:#ffd166;color:#14213d;font-weight:900;cursor:pointer;box-shadow:0 8px 30px rgba(255,209,102,.35)}
+  #stick{position:absolute;left:22px;bottom:96px;width:110px;height:110px;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(10,16,32,.35);display:none;pointer-events:none}
+  #stickKnob{position:absolute;left:50%;top:50%;width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.5);transform:translate(-50%,-50%)}
+  @media (max-width:640px){#help{display:none}#minimap{width:96px;height:96px}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div class="hud" id="title"><h1>NEON <span>HARBOR</span> CITY</h1><div id="district">District: <b>Downtown</b></div></div>
+<div class="hud" id="compass">N</div>
+<div class="hud" id="minimapWrap"><canvas id="minimap" width="264" height="264"></canvas><div>minimap · ★ landmarks</div></div>
+<div class="hud" id="toast"></div>
+<div class="hud" id="cross">+</div>
+<div class="hud" id="help">
+  <b>WASD</b> move · <b>Mouse</b> look · <b>Shift</b> sprint<br>
+  <b>Space / C</b> up &amp; down (fly) · <b>F</b> fly mode<br>
+  <b>E</b> or click a landmark · <b>N</b> day/night · <b>M</b> sound<br>
+  Touch: left stick moves, drag right side to look
+</div>
+<div class="hud" id="card"><span class="tag" id="cardTag">Landmark</span><h2 id="cardTitle"></h2><p id="cardText"></p></div>
+<div class="hud" id="btns">
+  <button class="btn" id="btnFly">✈ Fly</button>
+  <button class="btn" id="btnNight">🌙 Night</button>
+  <button class="btn" id="btnSound">🔇 Sound</button>
+</div>
+<div id="stick"><div id="stickKnob"></div></div>
+
+<div id="start">
+  <h1>NEON <span>HARBOR</span> CITY</h1>
+  <p>A procedurally generated 3D city you can walk, fly and explore — downtown towers, a harbor, parks, a museum, moving traffic and a full day/night cycle with lit windows.</p>
+  <p><b>WASD</b> + mouse to explore · <b>F</b> to fly · <b>N</b> for night · find all <b>6 landmarks ★</b></p>
+  <button id="startBtn">Start Exploring</button>
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   CORE LOGIC (pure, testable in Node — no DOM/WebGL in here)
+   ============================================================ */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+
+var CITY = {
+  BLOCK: 26,        // city block size (building plot area)
+  ROAD: 10,         // road width between blocks
+  GRID: 9,          // blocks per side (GRID x GRID)
+  EYE: 1.7
+};
+CITY.PITCH = CITY.BLOCK + CITY.ROAD;
+CITY.SIZE = CITY.GRID * CITY.PITCH;              // total city extent
+CITY.HALF = CITY.SIZE / 2;
+
+var PALETTE = [
+  [0.78,0.72,0.66],[0.62,0.68,0.76],[0.85,0.78,0.70],[0.55,0.62,0.72],
+  [0.72,0.60,0.52],[0.66,0.72,0.68],[0.80,0.66,0.60],[0.58,0.64,0.78],
+  [0.74,0.74,0.78],[0.68,0.58,0.66]
+];
+
+function generateCity(seed){
+  var rnd = mulberry32(seed);
+  var buildings = [], trees = [], lamps = [];
+  var half = CITY.HALF, pitch = CITY.PITCH, block = CITY.BLOCK;
+  var parkBlocks = {};
+  // choose 4 park blocks deterministically
+  var parkCandidates = [[1,2],[7,1],[2,7],[6,6]];
+  parkCandidates.forEach(function(p){ parkBlocks[p[0]+","+p[1]] = true; });
+
+  for(var gx=0; gx<CITY.GRID; gx++){
+    for(var gz=0; gz<CITY.GRID; gz++){
+      var cx = -half + gx*pitch + pitch/2;
+      var cz = -half + gz*pitch + pitch/2;
+      var distC = Math.sqrt(cx*cx + cz*cz) / half;      // 0 center .. ~1.4 corner
+      var isPark = !!parkBlocks[gx+","+gz];
+      var isCenter = (gx===4 && gz===4);
+      if(isPark){
+        var nt = 14 + Math.floor(rnd()*8);
+        for(var t=0;t<nt;t++){
+          trees.push({x: cx + (rnd()-0.5)*(block-4), z: cz + (rnd()-0.5)*(block-4), s: 0.8+rnd()*0.7});
+        }
+        continue;
+      }
+      if(isCenter){
+        buildings.push({x:cx, z:cz, w:16, d:16, h:64, color:[0.82,0.80,0.74], seed:Math.floor(rnd()*1e6), landmark:"tower"});
+        continue;
+      }
+      // 2-4 buildings per block (retry placement so blocks stay dense)
+      var n = 2 + Math.floor(rnd()*3);
+      var placed = [];
+      for(var i=0;i<n*4 && placed.length<n;i++){
+        var w = 6 + rnd()*6.5, d = 6 + rnd()*6.5;
+        var bx = cx + (rnd()-0.5)*(block-w-2);
+        var bz = cz + (rnd()-0.5)*(block-d-2);
+        var overlap=false;
+        for(var j=0;j<placed.length;j++){
+          var p=placed[j];
+          if(Math.abs(bx-p.x) < (w+p.w)/2+1.5 && Math.abs(bz-p.z) < (d+p.d)/2+1.5){ overlap=true; break; }
+        }
+        if(overlap) continue;
+        var heightBias = Math.max(0.12, 1.15 - distC*0.85);
+        var h = 6 + Math.pow(rnd(),1.6) * 46 * heightBias + (rnd()<0.06 ? 22 : 0);
+        var b = {x:bx, z:bz, w:w, d:d, h:h, color:PALETTE[Math.floor(rnd()*PALETTE.length)], seed:Math.floor(rnd()*1e6)};
+        placed.push(b); buildings.push(b);
+      }
+      // a few street trees per block edge
+      var nTree = Math.floor(rnd()*3);
+      for(var k=0;k<nTree;k++){
+        trees.push({x: cx + (rnd()-0.5)*block, z: cz + (rnd()<0.5?-1:1)*(block/2+1.2), s:0.7+rnd()*0.5});
+      }
+    }
+  }
+  // street lamps along main avenues
+  for(var a=-half+6; a<half; a+=18){
+    lamps.push({x:a, z:-CITY.PITCH/2}); lamps.push({x:a, z:CITY.PITCH/2});
+    lamps.push({x:-CITY.PITCH/2, z:a}); lamps.push({x:CITY.PITCH/2, z:a});
+  }
+  // special landmark buildings (recolor / tag nearest suitable building)
+  function tagNearest(x,z,kind,color,hMin){
+    var best=null,bd=1e9;
+    buildings.forEach(function(b){ if(b.landmark) return; var dd=(b.x-x)*(b.x-x)+(b.z-z)*(b.z-z); if(dd<bd){bd=dd;best=b;} });
+    if(best){ best.landmark=kind; if(color) best.color=color; if(hMin && best.h<hMin) best.h=hMin; }
+    return best;
+  }
+  tagNearest(-half+30, -half+30, "museum", [0.92,0.88,0.80], 14);
+  tagNearest( half-30, -half+34, "station",[0.70,0.62,0.55], 16);
+  tagNearest( half-34,  half-30, "arena",  [0.62,0.70,0.85], 18);
+
+  var landmarks = [
+    {id:"tower",   name:"Central Tower",   tag:"Landmark · Downtown", x:0, z:0, r:16,
+     text:"The tallest spire in Neon Harbor City — 64 metres of glass and light. On clear nights its beacon can be seen from the harbor. You found the heart of the city!"},
+    {id:"museum",  name:"Harbor Museum",   tag:"Landmark · Old Town", x:-half+30, z:-half+30, r:15,
+     text:"Home to 300 years of maritime history: ship models, lighthouse lenses and the famous brass foghorn that still sounds at dusk."},
+    {id:"station", name:"Union Station",   tag:"Landmark · Uptown", x:half-30, z:-half+34, r:15,
+     text:"Trains leave every 12 minutes for the coast. The clock tower has never been late — locals set their watches by it."},
+    {id:"arena",   name:"Skyline Arena",   tag:"Landmark · Harbor District", x:half-34, z:half-30, r:15,
+     text:"Concerts, games and the annual Lantern Festival finals. On event nights the whole district glows."},
+    {id:"park",    name:"Willow Park",     tag:"Landmark · Garden District", x:-half+1*CITY.PITCH+CITY.PITCH/2, z:-half+2*CITY.PITCH+CITY.PITCH/2, r:16,
+     text:"The city's green lung: willows, a duck pond and the best sunset bench in town. Joggers swear by the 6 a.m. loop."},
+    {id:"harbor",  name:"Neon Harbor",     tag:"Landmark · Waterfront", x:0, z:half+14, r:18,
+     text:"Fishing boats, ferries and the neon sign that gave the city its name. Watch the water sparkle at night — best viewed from the promenade."}
+  ];
+  // snap landmark x/z to their tagged buildings where applicable
+  buildings.forEach(function(b){
+    if(!b.landmark) return;
+    landmarks.forEach(function(l){ if(l.id===b.landmark){ l.x=b.x; l.z=b.z; } });
+  });
+
+  // traffic: cars drive on a few avenues (lanes offset from center lines)
+  var cars = [];
+  var avenues = [-CITY.PITCH*2, 0, CITY.PITCH*2];
+  for(var c=0;c<26;c++){
+    var vertical = rnd()<0.5;
+    var lane = avenues[Math.floor(rnd()*avenues.length)] + (rnd()<0.5?-2.2:2.2);
+    cars.push({
+      vertical: vertical, lane: lane,
+      pos: (rnd()-0.5)*CITY.SIZE*0.92,
+      speed: (7+rnd()*6) * (rnd()<0.5?1:-1),
+      color: [[0.85,0.30,0.25],[0.25,0.45,0.85],[0.92,0.80,0.30],[0.88,0.88,0.90],[0.30,0.70,0.45],[0.20,0.20,0.24]][Math.floor(rnd()*6)]
+    });
+  }
+  return {seed:seed, buildings:buildings, trees:trees, lamps:lamps, landmarks:landmarks, cars:cars};
+}
+
+function districtAt(x,z){
+  var half=CITY.HALF;
+  if(z > half-6) return "Waterfront";
+  var dc = Math.sqrt(x*x+z*z);
+  if(dc < CITY.PITCH*1.4) return "Downtown";
+  if(x<0 && z<0) return "Old Town";
+  if(x>0 && z<0) return "Uptown";
+  if(x<0 && z>0) return "Garden District";
+  return "Harbor District";
+}
+
+/* Circle (player) vs AABB (building) collision resolution on XZ plane.
+   Returns corrected {x,z}; pushes the circle out along the smallest axis. */
+function resolveCollision(x, z, r, buildings){
+  // multiple passes: pushing out of one building must not push into a neighbour
+  for(var pass=0; pass<3; pass++){
+  for(var i=0;i<buildings.length;i++){
+    var b=buildings[i];
+    var hw=b.w/2, hd=b.d/2;
+    var nx=Math.max(b.x-hw, Math.min(x, b.x+hw));
+    var nz=Math.max(b.z-hd, Math.min(z, b.z+hd));
+    var dx=x-nx, dz=z-nz;
+    var d2=dx*dx+dz*dz;
+    if(d2 < r*r){
+      if(d2 > 1e-9){
+        var d=Math.sqrt(d2);
+        x = nx + dx/d*r; z = nz + dz/d*r;
+      } else {
+        // center inside the box: push out along smallest penetration axis
+        var px = hw + r - Math.abs(x-b.x), pz = hd + r - Math.abs(z-b.z);
+        if(px < pz) x = b.x + (x>=b.x? hw+r : -(hw+r));
+        else        z = b.z + (z>=b.z? hd+r : -(hd+r));
+      }
+    }
+  }
+  }
+  return {x:x, z:z};
+}
+
+function nearestLandmark(x, z, landmarks){
+  var best=null, bd=1e18;
+  for(var i=0;i<landmarks.length;i++){
+    var l=landmarks[i];
+    var d=(x-l.x)*(x-l.x)+(z-l.z)*(z-l.z);
+    if(d<bd){ bd=d; best=l; }
+  }
+  return {landmark:best, dist:Math.sqrt(bd)};
+}
+
+/* Movement integration. input: {f,b,l,r,up,down,sprint}; state:{x,y,z,yaw,pitch,fly} */
+function stepPlayer(state, input, dt, buildings){
+  var speed = state.fly ? 26 : 8.5;
+  if(input.sprint) speed *= 2.1;
+  var sinY=Math.sin(state.yaw), cosY=Math.cos(state.yaw);
+  var mx=0, mz=0;
+  if(input.f){ mx+=-sinY; mz+=-cosY; }
+  if(input.b){ mx+= sinY; mz+= cosY; }
+  if(input.l){ mx+=-cosY; mz+= sinY; }
+  if(input.r){ mx+= cosY; mz+=-sinY; }
+  var len=Math.sqrt(mx*mx+mz*mz);
+  if(len>0){ mx/=len; mz/=len; }
+  var nx = state.x + mx*speed*dt;
+  var nz = state.z + mz*speed*dt;
+  var ny = state.y;
+  if(state.fly){
+    // fly toward look direction for forward/back, plus explicit up/down
+    if(input.f) ny += Math.sin(state.pitch)*speed*dt*0.9;
+    if(input.b) ny -= Math.sin(state.pitch)*speed*dt*0.9;
+    if(input.up) ny += speed*0.7*dt;
+    if(input.down) ny -= speed*0.7*dt;
+    ny = Math.max(1.2, Math.min(90, ny));
+  } else {
+    ny = CITY.EYE;
+    var res = resolveCollision(nx, nz, 0.7, buildings);
+    nx=res.x; nz=res.z;
+  }
+  var lim = CITY.HALF + 26;
+  nx = Math.max(-lim, Math.min(lim, nx));
+  nz = Math.max(-lim, Math.min(lim, nz));
+  state.x=nx; state.z=nz; state.y=ny;
+  return state;
+}
+
+function stepCars(cars, dt){
+  var lim = CITY.HALF + 10;
+  for(var i=0;i<cars.length;i++){
+    var c=cars[i];
+    c.pos += c.speed*dt;
+    if(c.pos >  lim) c.pos = -lim;
+    if(c.pos < -lim) c.pos =  lim;
+  }
+  return cars;
+}
+
+function carPosition(c){
+  return c.vertical ? {x:c.lane, z:c.pos, rot: c.speed>0?0:Math.PI}
+                    : {x:c.pos, z:c.lane, rot: c.speed>0?-Math.PI/2:Math.PI/2};
+}
+
+if(typeof module!=="undefined" && module.exports){
+  module.exports = {mulberry32:mulberry32, CITY:CITY, generateCity:generateCity, districtAt:districtAt,
+    resolveCollision:resolveCollision, nearestLandmark:nearestLandmark, stepPlayer:stepPlayer,
+    stepCars:stepCars, carPosition:carPosition};
+}
+</script>
+
+<script>
+"use strict";
+/* ============================================================
+   WEBGL RENDERER (hand-rolled, no libraries)
+   ============================================================ */
+var canvas = document.getElementById("gl");
+var gl = canvas.getContext("webgl", {antialias:true}) || canvas.getContext("experimental-webgl");
+if(gl) gl.getExtension("OES_element_index_uint");
+if(!gl){ document.getElementById("start").innerHTML = "<h1>WebGL unavailable</h1><p>Your browser could not create a WebGL context.</p>"; throw new Error("no webgl"); }
+
+var VS = [
+"attribute vec3 aPos; attribute vec3 aNor; attribute vec3 aCol; attribute vec3 aWin;",
+"uniform mat4 uMVP; uniform mat4 uModel; uniform vec3 uCam;",
+"varying vec3 vNor; varying vec3 vCol; varying vec3 vWin; varying vec3 vWorld; varying float vDist;",
+"void main(){",
+"  vec4 w = uModel * vec4(aPos,1.0);",
+"  vWorld = w.xyz; vNor = aNor; vCol = aCol; vWin = aWin;",
+"  vDist = distance(uCam, w.xyz);",
+"  gl_Position = uMVP * vec4(aPos,1.0);",
+"}"
+].join("\n");
+
+var FS = [
+"precision mediump float;",
+"varying vec3 vNor; varying vec3 vCol; varying vec3 vWin; varying vec3 vWorld; varying float vDist;",
+"uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmb; uniform vec3 uFogCol;",
+"uniform float uFogNear; uniform float uFogFar; uniform float uNight; uniform float uTime; uniform vec3 uTint;",
+"float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }",
+"void main(){",
+"  vec3 n = normalize(vNor);",
+"  float diff = max(dot(n, normalize(uSunDir)), 0.0);",
+"  vec3 col = vCol * uTint * (uAmb + uSunCol*diff);",
+"  // procedural windows on building walls (vWin.x>0.5)",
+"  if(vWin.x > 0.5){",
+"    vec2 uv = abs(n.x) > 0.5 ? vec2(vWorld.z, vWorld.y) : vec2(vWorld.x, vWorld.y);",
+"    vec2 cell = vec2(2.2, 3.0);",
+"    vec2 id = floor(uv/cell);",
+"    vec2 f = fract(uv/cell);",
+"    float win = step(0.22,f.x)*step(f.x,0.78)*step(0.25,f.y)*step(f.y,0.75);",
+"    float lit = step(0.45, hash(id + vWin.y*17.0));",
+"    vec3 glassDay = vec3(0.16,0.24,0.34);",
+"    vec3 glassNight = mix(vec3(0.05,0.07,0.12), vec3(1.0,0.78,0.42), lit);",
+"    vec3 glass = mix(glassDay, glassNight, uNight);",
+"    float glow = uNight * lit * 0.55;",
+"    col = mix(col, glass*(0.35+0.65*diff) + glass*glow, win*0.92);",
+"  }",
+"  // roof detail shading",
+"  if(n.y > 0.9) col *= 0.82;",
+"  float fogF = smoothstep(uFogNear, uFogFar, vDist);",
+"  col = mix(col, uFogCol, fogF);",
+"  gl_FragColor = vec4(col, 1.0);",
+"}"
+].join("\n");
+
+var GVS = [
+"attribute vec3 aPos; attribute vec3 aNor; attribute vec3 aCol;",
+"uniform mat4 uMVP; uniform vec3 uCam;",
+"varying vec3 vWorld; varying float vDist; varying vec3 vCol;",
+"void main(){ vWorld=aPos; vCol=aCol; vDist=distance(uCam,aPos); gl_Position=uMVP*vec4(aPos,1.0); }"
+].join("\n");
+
+var GFS = [
+"precision mediump float;",
+"varying vec3 vWorld; varying float vDist; varying vec3 vCol;",
+"uniform vec3 uAmb; uniform vec3 uFogCol; uniform float uFogNear; uniform float uFogFar;",
+"uniform float uPitch; uniform float uBlock; uniform float uHalf; uniform float uNight; uniform float uTime;",
+"void main(){",
+"  vec3 col = vCol * uAmb;",
+"  vec2 p = vWorld.xz + uHalf;",
+"  vec2 cell = mod(p, uPitch);",
+"  float road = step(uBlock, cell.x) + step(uBlock, cell.y);",
+"  float inCity = step(abs(vWorld.x), uHalf) * step(abs(vWorld.z), uHalf);",
+"  vec3 roadCol = vec3(0.16,0.17,0.20) * (0.55+0.45*uAmb.x);",
+"  vec3 walkCol = vec3(0.55,0.56,0.58) * uAmb;",
+"  float sidewalk = step(uBlock-1.6, cell.x) + step(uBlock-1.6, cell.y);",
+"  vec3 city = mix(walkCol, roadCol, clamp(road,0.0,1.0));",
+"  // dashed center lines",
+"  float lx = step(abs(cell.x-uBlock-uPitch*0.0- (uPitch-uBlock)*0.5), 0.18) * step(0.5, fract(vWorld.z/4.0));",
+"  float lz = step(abs(cell.y-uBlock-(uPitch-uBlock)*0.5), 0.18) * step(0.5, fract(vWorld.x/4.0));",
+"  city = mix(city, vec3(0.95,0.85,0.4)*(0.4+0.6*uAmb.x), clamp(lx+lz,0.0,1.0)*clamp(road,0.0,1.0)*0.8);",
+"  col = mix(col, city, inCity);",
+"  // park green tint handled by vertex color patches via vCol==green marker",
+"  float fogF = smoothstep(uFogNear, uFogFar, vDist);",
+"  col = mix(col, uFogCol, fogF);",
+"  gl_FragColor = vec4(col, 1.0);",
+"}"
+].join("\n");
+
+function compile(type, src){
+  var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(vs, fs){
+  var p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+var progB = program(VS, FS);     // buildings / objects
+var progG = program(GVS, GFS);   // ground
+
+function locs(p, names){ var o={}; names.forEach(function(n){ o[n]=gl.getUniformLocation(p,n); }); return o; }
+var UB = locs(progB, ["uMVP","uModel","uCam","uSunDir","uSunCol","uAmb","uFogCol","uFogNear","uFogFar","uNight","uTime","uTint"]);
+var UG = locs(progG, ["uMVP","uCam","uAmb","uFogCol","uFogNear","uFogFar","uPitch","uBlock","uHalf","uNight","uTime"]);
+
+/* ---------- tiny mat4 helpers ---------- */
+function mIdent(){ return [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]; }
+function mMul(a,b){ var o=new Array(16); for(var c=0;c<4;c++) for(var r=0;r<4;r++){ var s=0; for(var k=0;k<4;k++) s+=a[k*4+r]*b[c*4+k]; o[c*4+r]=s; } return o; }
+function mPersp(fovy, asp, near, far){ var f=1/Math.tan(fovy/2), o=mIdent(); o[0]=f/asp; o[5]=f; o[10]=(far+near)/(near-far); o[11]=-1; o[14]=2*far*near/(near-far); o[15]=0; return o; }
+function mTrans(x,y,z){ var o=mIdent(); o[12]=x; o[13]=y; o[14]=z; return o; }
+function mScale(x,y,z){ var o=mIdent(); o[0]=x; o[5]=y; o[10]=z; return o; }
+function mRotY(a){ var c=Math.cos(a),s=Math.sin(a),o=mIdent(); o[0]=c;o[8]=s;o[2]=-s;o[10]=c; return o; }
+function mRotX(a){ var c=Math.cos(a),s=Math.sin(a),o=mIdent(); o[5]=c;o[9]=s;o[6]=-s;o[10]=c; return o; }
+function viewMatrix(px,py,pz,yaw,pitch){
+  var rx=mRotX(-pitch), ry=mRotY(-yaw), t=mTrans(-px,-py,-pz);
+  return mMul(rx, mMul(ry, t));
+}
+
+/* ---------- geometry builders (merged buffers) ---------- */
+function Geo(){ this.pos=[]; this.nor=[]; this.col=[]; this.win=[]; this.idx=[]; this.n=0; }
+Geo.prototype.quad = function(a,b,c,d,n,col,win){
+  var self=this;
+  [a,b,c,d].forEach(function(v){ self.pos.push(v[0],v[1],v[2]); self.nor.push(n[0],n[1],n[2]); self.col.push(col[0],col[1],col[2]); self.win.push(win?win[0]:0, win?win[1]:0, 0); });
+  this.idx.push(this.n, this.n+1, this.n+2, this.n, this.n+2, this.n+3);
+  this.n += 4;
+};
+Geo.prototype.box = function(x,y,z,w,h,d,col,winSeed){
+  var x0=x-w/2,x1=x+w/2,y0=y,y1=y+h,z0=z-d/2,z1=z+d/2;
+  var win = winSeed!=null ? [1, winSeed%97] : null;
+  this.quad([x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1],[0,0,1],col,win);
+  this.quad([x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0],[0,0,-1],col,win);
+  this.quad([x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1],[1,0,0],col,win);
+  this.quad([x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0],[-1,0,0],col,win);
+  this.quad([x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0],[0,1,0],col,null);
+};
+Geo.prototype.cone = function(x,y,z,r,h,col,seg){
+  seg = seg||7;
+  for(var i=0;i<seg;i++){
+    var a0=i/seg*Math.PI*2, a1=(i+1)/seg*Math.PI*2;
+    var p0=[x+Math.cos(a0)*r,y,z+Math.sin(a0)*r], p1=[x+Math.cos(a1)*r,y,z+Math.sin(a1)*r], top=[x,y+h,z];
+    var nx=Math.cos((a0+a1)/2), nz=Math.sin((a0+a1)/2);
+    var self=this;
+    [p0,p1,top].forEach(function(v){ self.pos.push(v[0],v[1],v[2]); self.nor.push(nx,0.45,nz); self.col.push(col[0],col[1],col[2]); self.win.push(0,0,0); });
+    this.idx.push(this.n,this.n+1,this.n+2); this.n+=3;
+  }
+};
+Geo.prototype.upload = function(){
+  function buf(data, itemSize){
+    var b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+    return {b:b, size:itemSize};
+  }
+  var ib=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(this.idx), gl.STATIC_DRAW);
+  return {pos:buf(this.pos,3), nor:buf(this.nor,3), col:buf(this.col,3), win:buf(this.win,3), idx:ib, count:this.idx.length};
+};
+function bindGeo(g, prog, withWin){
+  function attr(name, buf){
+    var l=gl.getAttribLocation(prog,name); if(l<0) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf.b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, buf.size, gl.FLOAT, false, 0, 0);
+  }
+  attr("aPos", g.pos); attr("aNor", g.nor); attr("aCol", g.col);
+  if(withWin) attr("aWin", g.win);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.idx);
+}
+
+/* ---------- build the world ---------- */
+var city = generateCity(20261209);
+var geoCity = new Geo();
+city.buildings.forEach(function(b){
+  geoCity.box(b.x, 0, b.z, b.w, b.h, b.d, b.color, b.seed);
+  // rooftop box detail
+  if(b.h > 18) geoCity.box(b.x + b.w*0.18, b.h, b.z - b.d*0.15, b.w*0.3, 2.2, b.d*0.3, [b.color[0]*0.8,b.color[1]*0.8,b.color[2]*0.8], null);
+  // tower spire
+  if(b.landmark==="tower"){
+    geoCity.box(b.x, b.h, b.z, 2.2, 12, 2.2, [0.9,0.85,0.6], null);
+    geoCity.cone(b.x, b.h+12, b.z, 1.4, 6, [1.0,0.82,0.3], 6);
+  }
+});
+city.trees.forEach(function(t){
+  geoCity.box(t.x, 0, t.z, 0.5*t.s, 1.6*t.s, 0.5*t.s, [0.36,0.24,0.16], null);
+  geoCity.cone(t.x, 1.4*t.s, t.z, 1.9*t.s, 3.4*t.s, [0.20,0.48,0.24], 7);
+});
+city.lamps.forEach(function(l){
+  geoCity.box(l.x, 0, l.z, 0.22, 4.6, 0.22, [0.25,0.26,0.3], null);
+  geoCity.box(l.x, 4.6, l.z, 0.7, 0.35, 0.7, [1.0,0.9,0.55], null);
+});
+var meshCity = geoCity.upload();
+
+/* ground: one big quad + park patches + water */
+var geoGround = new Geo();
+var EXT = CITY.HALF + 220;
+geoGround.quad([-EXT,0,-EXT],[EXT,0,-EXT],[EXT,0,EXT],[-EXT,0,EXT],[0,1,0],[0.36,0.5,0.3],null);
+var meshGround = geoGround.upload();
+
+var geoParks = new Geo();
+[[1,2],[7,1],[2,7],[6,6]].forEach(function(p){
+  var cx=-CITY.HALF + p[0]*CITY.PITCH + CITY.PITCH/2, cz=-CITY.HALF + p[1]*CITY.PITCH + CITY.PITCH/2;
+  var s=CITY.BLOCK/2;
+  geoParks.quad([cx-s,0.06,cz-s],[cx+s,0.06,cz-s],[cx+s,0.06,cz+s],[cx-s,0.06,cz+s],[0,1,0],[0.30,0.62,0.30],null);
+});
+var meshParks = geoParks.upload();
+
+var geoWater = new Geo();
+geoWater.quad([-EXT,0.15,CITY.HALF+2],[EXT,0.15,CITY.HALF+2],[EXT,0.15,EXT],[-EXT,0.15,EXT],[0,1,0],[0.12,0.38,0.62],null);
+var meshWater = geoWater.upload();
+
+/* car template mesh (unit box, scaled per car) */
+var geoCar = new Geo();
+geoCar.box(0,0.25,0, 1.9,0.62,4.2, [1,1,1], null);
+geoCar.box(0,0.87,-0.2, 1.6,0.55,2.0, [0.12,0.16,0.22], null);
+var meshCar = geoCar.upload();
+
+/* sky: big gradient quad strip drawn as background via clear color + fog; add sun/moon sprite quad */
+var geoSky = new Geo();
+geoSky.quad([-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0],[0,0,1],[1,1,1],null);
+var meshSky = geoSky.upload();
+</script>
+
+<script>
+"use strict";
+/* ============================================================
+   GAME LOOP / INPUT / HUD
+   ============================================================ */
+var player = {x: 6, y: CITY.EYE, z: CITY.HALF - 20, yaw: Math.PI, pitch: 0.02, fly:false};
+var keys = {};
+var night = 0, nightTarget = 0;          // 0 day .. 1 night
+var started = false, found = {};
+var currentCard = null, lastDistrict = "";
+var toastTimer = 0;
+
+function $(id){ return document.getElementById(id); }
+function toast(msg){
+  var t=$("toast"); t.textContent=msg; t.style.opacity=1;
+  clearTimeout(toastTimer); toastTimer=setTimeout(function(){ t.style.opacity=0; }, 2600);
+}
+function showCard(l){
+  currentCard = l;
+  $("cardTag").textContent = l.tag;
+  $("cardTitle").textContent = "★ " + l.name;
+  $("cardText").textContent = l.text;
+  $("card").style.display = "block";
+  if(!found[l.id]){
+    found[l.id] = true;
+    var n = Object.keys(found).length;
+    toast("Landmark found: " + l.name + "  (" + n + "/6)" + (n===6 ? " — City fully explored! 🎉" : ""));
+  }
+}
+function hideCard(){ currentCard=null; $("card").style.display="none"; }
+
+function setNight(on){
+  nightTarget = on ? 1 : 0;
+  $("btnNight").textContent = on ? "☀ Day" : "🌙 Night";
+  toast(on ? "Night falls — the city lights up ✨" : "Good morning, Neon Harbor ☀");
+}
+function setFly(on){
+  player.fly = on;
+  $("btnFly").textContent = on ? "🚶 Walk" : "✈ Fly";
+  toast(on ? "Fly mode — Space up, C down" : "Walking mode");
+}
+
+/* ---------- ambient audio (WebAudio, after interaction) ---------- */
+var audioCtx=null, audioOn=false, audioNodes=[];
+function toggleAudio(){
+  if(!audioCtx){
+    try{
+      audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+      var master = audioCtx.createGain(); master.gain.value=0.0; master.connect(audioCtx.destination);
+      // gentle city hum: two detuned oscillators + filtered noise
+      [110, 164.8, 220].forEach(function(f,i){
+        var o=audioCtx.createOscillator(); o.type="sine"; o.frequency.value=f;
+        var g=audioCtx.createGain(); g.gain.value=0.012/(i+1);
+        o.connect(g); g.connect(master); o.start(); audioNodes.push(o);
+      });
+      var len=audioCtx.sampleRate*2, buf=audioCtx.createBuffer(1,len,audioCtx.sampleRate), d=buf.getChannelData(0);
+      for(var i=0;i<len;i++) d[i]=(Math.random()*2-1)*0.4;
+      var src=audioCtx.createBufferSource(); src.buffer=buf; src.loop=true;
+      var filt=audioCtx.createBiquadFilter(); filt.type="lowpass"; filt.frequency.value=420;
+      var ng=audioCtx.createGain(); ng.gain.value=0.015;
+      src.connect(filt); filt.connect(ng); ng.connect(master); src.start();
+      audioCtx._master=master;
+    }catch(e){ audioCtx=null; }
+  }
+  if(!audioCtx) return;
+  audioOn = !audioOn;
+  if(audioCtx.resume) audioCtx.resume();
+  audioCtx._master.gain.linearRampToValueAtTime(audioOn?0.5:0.0, audioCtx.currentTime+0.4);
+  $("btnSound").textContent = audioOn ? "🔊 Sound" : "🔇 Sound";
+}
+
+/* ---------- input ---------- */
+document.addEventListener("keydown", function(e){
+  keys[e.code]=true;
+  if(e.code==="KeyF") setFly(!player.fly);
+  if(e.code==="KeyN") setNight(nightTarget<0.5);
+  if(e.code==="KeyM") toggleAudio();
+  if(e.code==="KeyE") interact();
+  if(["Space","ArrowUp","ArrowDown"].indexOf(e.code)>=0) e.preventDefault();
+});
+document.addEventListener("keyup", function(e){ keys[e.code]=false; });
+
+var pointerLocked=false;
+canvas.addEventListener("click", function(){
+  if(started && !pointerLocked && !isTouch) canvas.requestPointerLock && canvas.requestPointerLock();
+  else if(started) interact();
+});
+document.addEventListener("pointerlockchange", function(){ pointerLocked = document.pointerLockElement===canvas; });
+document.addEventListener("mousemove", function(e){
+  if(!pointerLocked) return;
+  player.yaw   -= e.movementX*0.0022;
+  player.pitch -= e.movementY*0.0022;
+  player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch));
+});
+
+function interact(){
+  var near = nearestLandmark(player.x, player.z, city.landmarks);
+  if(near.dist < near.landmark.r + 14) showCard(near.landmark);
+  else toast("No landmark nearby — follow the ★ on the minimap");
+}
+
+/* touch controls */
+var isTouch=false, stickId=null, lookId=null, lookLast=null, stickVec={x:0,y:0};
+canvas.addEventListener("touchstart", function(e){
+  isTouch=true; $("stick").style.display="block";
+  for(var i=0;i<e.changedTouches.length;i++){
+    var t=e.changedTouches[i];
+    if(t.clientX < window.innerWidth*0.45 && stickId===null) stickId=t.identifier;
+    else if(lookId===null){ lookId=t.identifier; lookLast={x:t.clientX,y:t.clientY}; }
+  }
+  e.preventDefault();
+},{passive:false});
+canvas.addEventListener("touchmove", function(e){
+  for(var i=0;i<e.changedTouches.length;i++){
+    var t=e.changedTouches[i];
+    if(t.identifier===stickId){
+      var r=$("stick").getBoundingClientRect();
+      var dx=(t.clientX-(r.left+r.width/2))/(r.width/2), dy=(t.clientY-(r.top+r.height/2))/(r.height/2);
+      var m=Math.sqrt(dx*dx+dy*dy); if(m>1){dx/=m;dy/=m;}
+      stickVec={x:dx,y:dy};
+      $("stickKnob").style.transform="translate(calc(-50% + "+(dx*32)+"px), calc(-50% + "+(dy*32)+"px))";
+    } else if(t.identifier===lookId && lookLast){
+      player.yaw   -= (t.clientX-lookLast.x)*0.006;
+      player.pitch -= (t.clientY-lookLast.y)*0.006;
+      player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch));
+      lookLast={x:t.clientX,y:t.clientY};
+    }
+  }
+  e.preventDefault();
+},{passive:false});
+function touchEnd(e){
+  for(var i=0;i<e.changedTouches.length;i++){
+    var t=e.changedTouches[i];
+    if(t.identifier===stickId){ stickId=null; stickVec={x:0,y:0}; $("stickKnob").style.transform="translate(-50%,-50%)"; }
+    if(t.identifier===lookId){ lookId=null; lookLast=null; }
+  }
+}
+canvas.addEventListener("touchend", touchEnd); canvas.addEventListener("touchcancel", touchEnd);
+
+$("btnFly").addEventListener("click", function(){ setFly(!player.fly); });
+$("btnNight").addEventListener("click", function(){ setNight(nightTarget<0.5); });
+$("btnSound").addEventListener("click", toggleAudio);
+$("startBtn").addEventListener("click", function(){
+  started=true; $("start").style.display="none";
+  if(!isTouch && canvas.requestPointerLock) canvas.requestPointerLock();
+  toast("Welcome to Neon Harbor City! Find the 6 landmarks ★");
+});
+
+/* ---------- minimap ---------- */
+var mm = $("minimap").getContext("2d");
+function drawMinimap(){
+  var S=264, half=CITY.HALF+30;
+  function mx(x){ return (x+half)/(2*half)*S; }
+  function mz(z){ return (z+half)/(2*half)*S; }
+  mm.clearRect(0,0,S,S);
+  mm.fillStyle="#10203a"; mm.fillRect(0,0,S,S);
+  mm.fillStyle="#1d4e79"; mm.fillRect(0, mz(CITY.HALF+2), S, S-mz(CITY.HALF+2));
+  mm.fillStyle="#2e6b34";
+  [[1,2],[7,1],[2,7],[6,6]].forEach(function(p){
+    var cx=-CITY.HALF+p[0]*CITY.PITCH+CITY.PITCH/2, cz=-CITY.HALF+p[1]*CITY.PITCH+CITY.PITCH/2;
+    mm.fillRect(mx(cx-CITY.BLOCK/2), mz(cz-CITY.BLOCK/2), CITY.BLOCK/(2*half)*S, CITY.BLOCK/(2*half)*S);
+  });
+  mm.fillStyle="#8fa3bf";
+  city.buildings.forEach(function(b){ mm.fillRect(mx(b.x-b.w/2), mz(b.z-b.d/2), Math.max(1.5,b.w/(2*half)*S), Math.max(1.5,b.d/(2*half)*S)); });
+  mm.font="13px sans-serif"; mm.textAlign="center";
+  city.landmarks.forEach(function(l){
+    mm.fillStyle = found[l.id] ? "#7CFC98" : "#ffd166";
+    mm.fillText("★", mx(l.x), mz(l.z)+4);
+  });
+  // player arrow
+  mm.save(); mm.translate(mx(player.x), mz(player.z)); mm.rotate(-player.yaw);
+  mm.fillStyle="#ff5d5d"; mm.beginPath(); mm.moveTo(0,-8); mm.lineTo(5,6); mm.lineTo(-5,6); mm.closePath(); mm.fill();
+  mm.restore();
+}
+
+/* ---------- resize ---------- */
+function resize(){
+  var dpr = Math.min(window.devicePixelRatio||1, 1.75);
+  canvas.width = Math.floor(window.innerWidth*dpr);
+  canvas.height = Math.floor(window.innerHeight*dpr);
+  gl.viewport(0,0,canvas.width,canvas.height);
+}
+window.addEventListener("resize", resize); resize();
+
+/* ---------- render ---------- */
+function lerp(a,b,t){ return a+(b-a)*t; }
+function lerp3(a,b,t){ return [lerp(a[0],b[0],t), lerp(a[1],b[1],t), lerp(a[2],b[2],t)]; }
+var DAY = {sky:[0.45,0.68,0.92], fog:[0.62,0.78,0.95], sun:[1.05,1.0,0.9], amb:[0.42,0.46,0.52], sunDir:[0.45,0.85,0.3]};
+var NIGHT = {sky:[0.03,0.05,0.12], fog:[0.05,0.07,0.16], sun:[0.22,0.26,0.4], amb:[0.16,0.18,0.26], sunDir:[-0.3,0.7,-0.4]};
+
+var lastT = performance.now(), timeS = 0;
+function frame(now){
+  requestAnimationFrame(frame);
+  var dt = Math.min(0.05, (now-lastT)/1000); lastT = now; timeS += dt;
+  night += (nightTarget-night)*Math.min(1, dt*1.6);
+
+  if(started){
+    var input = {
+      f: !!(keys.KeyW||keys.ArrowUp) || stickVec.y<-0.25,
+      b: !!(keys.KeyS||keys.ArrowDown) || stickVec.y>0.25,
+      l: !!(keys.KeyA||keys.ArrowLeft) || stickVec.x<-0.25,
+      r: !!(keys.KeyD||keys.ArrowRight) || stickVec.x>0.25,
+      up: !!keys.Space, down: !!keys.KeyC,
+      sprint: !!(keys.ShiftLeft||keys.ShiftRight)
+    };
+    stepPlayer(player, input, dt, city.buildings);
+    stepCars(city.cars, dt);
+
+    var d = districtAt(player.x, player.z);
+    if(d!==lastDistrict){ lastDistrict=d; $("district").innerHTML="District: <b>"+d+"</b>"; }
+    var dirs=["N","NE","E","SE","S","SW","W","NW"];
+    var heading = ((Math.atan2(-Math.sin(player.yaw), -Math.cos(player.yaw)))*180/Math.PI+360)%360;
+    $("compass").textContent = dirs[Math.round(heading/45)%8] + "  " + Math.round(heading) + "°";
+    var near = nearestLandmark(player.x, player.z, city.landmarks);
+    if(near.dist < near.landmark.r){
+      if(currentCard!==near.landmark) showCard(near.landmark);
+    } else if(currentCard && near.dist > currentCard.r+16) hideCard();
+    drawMinimap();
+  }
+
+  var sky=lerp3(DAY.sky,NIGHT.sky,night), fog=lerp3(DAY.fog,NIGHT.fog,night),
+      sun=lerp3(DAY.sun,NIGHT.sun,night), amb=lerp3(DAY.amb,NIGHT.amb,night),
+      sunDir=lerp3(DAY.sunDir,NIGHT.sunDir,night);
+  gl.clearColor(sky[0],sky[1],sky[2],1);
+  gl.enable(gl.DEPTH_TEST); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+
+  var asp = canvas.width/Math.max(1,canvas.height);
+  var proj = mPersp(1.15, asp, 0.1, 900);
+  var view = viewMatrix(player.x, player.y, player.z, player.yaw, player.pitch);
+  var vp = mMul(proj, view);
+  var cam=[player.x,player.y,player.z];
+
+  // ground + parks + water
+  gl.useProgram(progG);
+  gl.uniformMatrix4fv(UG.uMVP,false,vp); gl.uniform3fv(UG.uCam,cam);
+  gl.uniform3fv(UG.uAmb,amb); gl.uniform3fv(UG.uFogCol,fog);
+  gl.uniform1f(UG.uFogNear,90); gl.uniform1f(UG.uFogFar,420);
+  gl.uniform1f(UG.uPitch,CITY.PITCH); gl.uniform1f(UG.uBlock,CITY.BLOCK); gl.uniform1f(UG.uHalf,CITY.HALF);
+  gl.uniform1f(UG.uNight,night); gl.uniform1f(UG.uTime,timeS);
+  bindGeo(meshGround, progG, false); gl.drawElements(gl.TRIANGLES, meshGround.count, gl.UNSIGNED_INT, 0);
+  bindGeo(meshParks, progG, false); gl.drawElements(gl.TRIANGLES, meshParks.count, gl.UNSIGNED_INT, 0);
+  bindGeo(meshWater, progG, false); gl.drawElements(gl.TRIANGLES, meshWater.count, gl.UNSIGNED_INT, 0);
+
+  // city
+  gl.useProgram(progB);
+  gl.uniform3fv(UB.uCam,cam); gl.uniform3fv(UB.uSunDir,sunDir); gl.uniform3fv(UB.uSunCol,sun);
+  gl.uniform3fv(UB.uAmb,amb); gl.uniform3fv(UB.uFogCol,fog);
+  gl.uniform1f(UB.uFogNear,90); gl.uniform1f(UB.uFogFar,420);
+  gl.uniform1f(UB.uNight,night); gl.uniform1f(UB.uTime,timeS);
+  var ident=mIdent();
+  gl.uniform3fv(UB.uTint,[1,1,1]);
+  gl.uniformMatrix4fv(UB.uModel,false,ident); gl.uniformMatrix4fv(UB.uMVP,false,vp);
+  bindGeo(meshCity, progB, true); gl.drawElements(gl.TRIANGLES, meshCity.count, gl.UNSIGNED_INT, 0);
+
+  // cars
+  bindGeo(meshCar, progB, true);
+  city.cars.forEach(function(c){
+    var p=carPosition(c);
+    var model=mMul(mTrans(p.x,0,p.z), mRotY(p.rot));
+    gl.uniformMatrix4fv(UB.uModel,false,model);
+    gl.uniform3fv(UB.uTint, c.color);
+    gl.uniformMatrix4fv(UB.uMVP,false,mMul(vp,model));
+    gl.drawElements(gl.TRIANGLES, meshCar.count, gl.UNSIGNED_INT, 0);
+  });
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
