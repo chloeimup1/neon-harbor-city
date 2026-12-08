@@ -17,8 +17,8 @@ the promenade there's a lighthouse — red and white bands, a keeper's cottage
 next door. Come back after dark and its beam sweeps the whole bay.
 
 It's one HTML file with a small WebGL renderer I wrote by hand. No libraries,
-no downloads. Open it and you're standing on the boardwalk with the skyline
-in front of you and fishing boats bobbing behind you.
+no downloads. Open it and you're standing on Harbor Avenue at the quay end,
+the wide road running north to the tower, fishing boats bobbing behind you.
 
 I built it for the make.fun bounty *"Build the best 3D city explorer"*, and
 the brief I set myself was simple: make it feel like a place, not a demo.
@@ -29,8 +29,10 @@ sunset.
 ## Taking the tour
 
 Open `index.html` in a browser (or serve the folder — see below) and press
-**Start Exploring**. From the promenade, follow the ★ markers on the minimap.
-Six landmarks are tucked around town:
+**Start Exploring**. You start on Harbor Avenue — follow it north past the
+traffic lights at Central Avenue, or take the Harbor Ring Road around the
+edge of town. The minimap draws the whole road network, and the ★ markers
+lead to six landmarks tucked around town:
 
 | Landmark | Where you'll find it |
 |---|---|
@@ -69,12 +71,29 @@ windows come on one by one, and the lighthouse starts its slow sweep.
 
 The layout is fixed by a seed, so it's the same town on every visit — the
 same crooked corner in the Old Town, the same twin towers downtown holding
-hands across a skybridge. A 9×9 grid of blocks holds 160-odd buildings.
-Footprints wobble a little, the way hand-placed things do: some buildings
-grow an L-shaped wing, downtown pairs share a crown, and rooftops collect
-water towers, AC boxes, and antennas. Four parks break up the grid, 26 cars
-drive the avenues, seven boats drift and bob on the harbor swell, and clouds
-slide slowly over the rooftops.
+hands across a skybridge. A 9×9 grid of blocks holds 160-odd buildings,
+each standing on its own foundation slab with a plinth band and front
+steps, so nothing floats. Footprints wobble a little, the way hand-placed
+things do: some buildings grow an L-shaped wing, downtown pairs share a
+crown, and rooftops collect water towers, AC boxes, and antennas.
+
+The town stands on real ground, too. A stone quay wall and a sandy shore
+run along the harbor edge where the land meets the water, low grassy hills
+rise beyond the ring road, and the surfaces change as you walk — sidewalk
+slabs with seams, tiled plazas by the tower and the station, packed dirt
+in the harbor yard, grass in the four parks.
+
+And it has proper roads now. Harbor Avenue and Central Avenue cross near
+the tower — four lanes each, planted medians, zebra crossings on all four
+sides, raised sidewalks, gutters, grass verges, street-name signs, and
+shopfronts turned to face the avenue. The Harbor Ring Road loops around
+the edge with guardrails, overhead sign gantries, sloped ramps, and a
+causeway stretch over the harbor water on stone piers. Thirty-six cars
+drive on the right — quick on the ring, steady on the avenues, ambling on
+the side streets — and the traffic lights at the avenue crossings run a
+14-second cycle that the cars genuinely obey: they brake to a stop on red
+and pull away on green. Seven boats drift and bob on the harbor swell,
+and clouds slide slowly over the rooftops.
 
 Walk into a wall and you'll stop — collision is resolved properly, circle
 against each building's footprint, so alleys and sidewalks behave. Fly mode
@@ -85,8 +104,11 @@ and crane — is merged into a single draw call. Windows are drawn in the
 fragment shader, and each district gets its own rhythm: tight glass grids
 downtown, smaller warm panes in the Old Town, sparse high windows on the
 warehouses. Ground floors get shopfront glass and a stripe of sign color
-that glows after dark. Roads, crosswalks, dashed center lines, and the
-boardwalk planks live in the ground shader. There's distance fog, simple
+that glows after dark. The ground shader paints the surfaces — slabs,
+plazas, dirt, quay stone, sand, street asphalt, boardwalk planks — while
+the avenues, ring road, medians, crossings, guardrails, and signs are
+merged geometry on top. Traffic lights are drawn per frame so their lamps
+follow the cycle, and car headlights glow after dark. There's distance fog, simple
 Lambert lighting, a capped pixel ratio so phones don't melt, and a gentle
 WebAudio city hum if you turn the sound on (it only ever starts after you
 ask it to).
@@ -108,7 +130,7 @@ script block, so the test suite loads the actual shipped code out of
 `index.html` and exercises it headlessly:
 
 ```bash
-node tests/sim-test.js      # 23 tests of the shipped core logic
+node tests/sim-test.js      # 30 tests of the shipped core logic
 node tests/render-shot.js   # software-renders a proof frame to tests/screenshot.png
 ```
 
@@ -116,7 +138,12 @@ The suite checks that the layout is stable for a given seed, that no two
 buildings overlap (L wings and twin towers included), collision push-out,
 walk/sprint/fly math, traffic and boat wrapping, landmark proximity, and an
 8,000-step random-walk simulation proving the player can never end up inside
-a building. It also checks the things that make the town feel like a town:
+a building. The roads and ground get their own checks: the avenue lane
+counts, the ring loop closing on itself, proof that no building intrudes on
+the avenue or ring corridors, a car braking to a stop at a red light and
+pulling away on green, highway cars outpacing avenue and street cars, the
+shoreline/quay/hills data, a foundation under every building, and the
+minimap's road data. It also checks the things that make the town feel like a town:
 downtown really does tower over the Old Town, the brick palette really is
 redder than the glass, every landmark has its own silhouette, and the
 benches, stalls, hedges, and cranes are all where they should be. That
