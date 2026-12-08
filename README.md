@@ -81,11 +81,15 @@ The town stands on real ground, too. A stone quay wall and a sandy shore
 run along the harbor edge where the land meets the water, low grassy hills
 rise beyond the ring road, and the surfaces change as you walk — sidewalk
 slabs with seams, tiled plazas by the tower and the station, packed dirt
-in the harbor yard, grass in the four parks.
+in the harbor yard, grass in the four parks. Block interiors are grass
+and warm earth between the buildings, and the colors stay true in the
+browser — the ground is lit neutrally so nothing washes out to sky blue.
+Walking stops at the shore (the lighthouse pier and the ring causeway
+stay walkable); only flying takes you out over the water.
 
 And it has proper roads now. Harbor Avenue and Central Avenue cross near
-the tower — four lanes each, planted medians, zebra crossings on all four
-sides, raised sidewalks, gutters, grass verges, street-name signs, and
+the tower — four lanes each, planted medians with refuge islands where the zebra
+crossings pass through, raised sidewalks, gutters, grass verges, street-name signs, and
 shopfronts turned to face the avenue. The Harbor Ring Road loops around
 the edge with guardrails, overhead sign gantries, sloped ramps, and a
 causeway stretch over the harbor water on stone piers. Thirty-six cars
@@ -108,7 +112,9 @@ that glows after dark. The ground shader paints the surfaces — slabs,
 plazas, dirt, quay stone, sand, street asphalt, boardwalk planks — while
 the avenues, ring road, medians, crossings, guardrails, and signs are
 merged geometry on top. Traffic lights are drawn per frame so their lamps
-follow the cycle, and car headlights glow after dark. There's distance fog, simple
+follow the cycle — bigger discs facing each approach, with a soft halo
+on the active color — and the lighthouse beam is a warm additive cone
+that fades along its length, and car headlights glow after dark. There's distance fog, simple
 Lambert lighting, a capped pixel ratio so phones don't melt, and a gentle
 WebAudio city hum if you turn the sound on (it only ever starts after you
 ask it to).
@@ -130,7 +136,7 @@ script block, so the test suite loads the actual shipped code out of
 `index.html` and exercises it headlessly:
 
 ```bash
-node tests/sim-test.js      # 30 tests of the shipped core logic
+node tests/sim-test.js      # 37 tests of the shipped core logic
 node tests/render-shot.js   # software-renders a proof frame to tests/screenshot.png
 ```
 

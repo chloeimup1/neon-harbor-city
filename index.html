@@ -438,6 +438,80 @@ function resolveCollision(x, z, r, buildings){
   return {x:x, z:z};
 }
 
+/* Ground surface at a point, mirroring the ground shader's palette.
+   Day colors are warm and saturated on purpose: the shader lights them
+   with a mostly-neutral light so grass stays green and slabs stay warm
+   instead of washing out to sky blue. */
+var GROUND_COLS = {
+  grass:[0.24,0.56,0.20], earth:[0.56,0.44,0.29], sidewalk:[0.68,0.63,0.56],
+  plaza:[0.66,0.57,0.46], harborDirt:[0.50,0.41,0.30], sand:[0.82,0.71,0.48],
+  quay:[0.52,0.52,0.54], asphalt:[0.13,0.14,0.17], boardwalk:[0.54,0.41,0.28],
+  water:[0.12,0.38,0.62]
+};
+function groundSurfaceAt(x, z){
+  var half = CITY.HALF;
+  if(z >= LAND.waterZ) return {name:"water", color:GROUND_COLS.water};
+  if(z >= half+10 && z < LAND.waterZ) return {name:"sand", color:GROUND_COLS.sand};
+  if(z >= half+4) return {name:"quay", color:GROUND_COLS.quay};
+  if(z >= half-10) return {name:"boardwalk", color:GROUND_COLS.boardwalk};
+  if(Math.abs(x) > half || Math.abs(z) > half) return {name:"grass", color:GROUND_COLS.grass};
+  if(Math.abs(ringDistance(x,z)) < ROADS.ring.width/2) return {name:"asphalt", color:GROUND_COLS.asphalt};
+  for(var i=0;i<ROADS.avenues.length;i++){
+    var a=ROADS.avenues[i];
+    var d = a.axis==="z" ? Math.abs(x-a.at) : Math.abs(z-a.at);
+    if(d < a.width/2) return {name:"asphalt", color:GROUND_COLS.asphalt};
+    if(d < a.width/2 + a.sidewalk + 1.2) return {name:"sidewalk", color:GROUND_COLS.sidewalk};
+  }
+  var p = {x:x+half, z:z+half};
+  var cx = p.x % CITY.PITCH, cz = p.z % CITY.PITCH;
+  if(cx >= CITY.BLOCK || cz >= CITY.BLOCK) return {name:"asphalt", color:GROUND_COLS.asphalt};
+  var edge = Math.min(cx, cz, CITY.BLOCK-cx, CITY.BLOCK-cz);
+  if(edge < 2.4) return {name:"sidewalk", color:GROUND_COLS.sidewalk};
+  var dxT=x, dzT=z, dxS=x-132, dzS=z+128;
+  if(dxT*dxT+dzT*dzT < 900 || dxS*dxS+dzS*dzS < 676) return {name:"plaza", color:GROUND_COLS.plaza};
+  if(x > 54 && z > 54) return {name:"harborDirt", color:GROUND_COLS.harborDirt};
+  var bx = Math.floor(p.x/CITY.PITCH), bz = Math.floor(p.z/CITY.PITCH);
+  var hsh = Math.abs(Math.sin(bx*127.1 + bz*311.7)*43758.5453) % 1;
+  return hsh < 0.55 ? {name:"grass", color:GROUND_COLS.grass} : {name:"earth", color:GROUND_COLS.earth};
+}
+/* Walking stays on land: the shore, the lighthouse pier, and the ring
+   causeway are walkable; open water pushes you back to the edge. */
+function clampWalkingToLand(x, z){
+  var shoreLim = LAND.waterZ - 2.5;
+  if(z <= shoreLim) return {x:x, z:z};
+  var lh = {x: CITY.HALF-20, z: CITY.HALF+18};
+  if(Math.abs(x-lh.x) < 3.4 && z < lh.z+6) return {x:x, z:Math.min(z, lh.z+5)};   // the pier
+  if(Math.abs(ringDistance(x,z)) < ROADS.ring.width/2 + 1.5) return {x:x, z:z};    // the causeway
+  return {x:x, z:shoreLim};
+}
+/* Zebra stripes for one lit crossing, split at the planted median so the
+   crossing reads as two runs with a refuge island between them. */
+function crosswalkStripes(ix){
+  var W = ROADS.avenues[0].width, med = ROADS.avenues[0].median/2 + 0.7;
+  var out = [];
+  [-1,1].forEach(function(sd){
+    [-1,1].forEach(function(side){
+      for(var i=0;i<3;i++){
+        var c = side*(med + 1.35 + i*2.7);
+        out.push({x:ix.x+c, z:ix.z+sd*(W/2+3.4), w:1.9, d:3.2});   // crossing the NS avenue
+        out.push({x:ix.x+sd*(W/2+3.4), z:ix.z+c, w:3.2, d:1.9});   // crossing the EW avenue
+      }
+    });
+  });
+  return out;
+}
+/* One signal head per approach, lamps facing the traffic they control. */
+function trafficLightHeads(){
+  var heads = [];
+  ROADS.intersections.forEach(function(ix){
+    heads.push({x:ix.x-11.5, z:ix.z-11.5, axis:"ns", face:1});   // faces southbound (toward -z traffic looking +z)
+    heads.push({x:ix.x+11.5, z:ix.z+11.5, axis:"ns", face:-1});
+    heads.push({x:ix.x-11.5, z:ix.z+11.5, axis:"ew", face:1});
+    heads.push({x:ix.x+11.5, z:ix.z-11.5, axis:"ew", face:-1});
+  });
+  return heads;
+}
+
 function nearestLandmark(x, z, landmarks){
   var best=null, bd=1e18;
   for(var i=0;i<landmarks.length;i++){
@@ -472,6 +546,8 @@ function stepPlayer(state, input, dt, buildings){
     ny = CITY.EYE;
     var res = resolveCollision(nx, nz, 0.7, buildings);
     nx=res.x; nz=res.z;
+    var land = clampWalkingToLand(nx, nz);   // no strolling on the harbor
+    nx=land.x; nz=land.z;
   }
   var lim = CITY.HALF + 26;
   nx = Math.max(-lim, Math.min(lim, nx));
@@ -559,6 +635,8 @@ if(typeof module!=="undefined" && module.exports){
     ringDistance:ringDistance, ringPointAt:ringPointAt, inAvenueCorridor:inAvenueCorridor,
     buildingClearOfRoads:buildingClearOfRoads, trafficLightState:trafficLightState, avenueStopLines:avenueStopLines,
     resolveCollision:resolveCollision, nearestLandmark:nearestLandmark, stepPlayer:stepPlayer,
+    GROUND_COLS:GROUND_COLS, groundSurfaceAt:groundSurfaceAt, clampWalkingToLand:clampWalkingToLand,
+    crosswalkStripes:crosswalkStripes, trafficLightHeads:trafficLightHeads,
     stepCars:stepCars, stepBoats:stepBoats, carPosition:carPosition};
 }
 </script>
@@ -599,14 +677,14 @@ var FS = [
 "  float style = vWin.z;",
 "  if(vWin.x > 0.5){",
 "    vec2 uv = abs(n.x) > 0.5 ? vec2(vWorld.z, vWorld.y) : vec2(vWorld.x, vWorld.y);",
-"    vec2 cell = style<1.5 ? vec2(1.7,3.0) : (style<2.5 ? vec2(2.6,3.2) : (style<3.5 ? vec2(4.2,4.0) : vec2(2.3,2.9)));",
+"    vec2 cell = style<1.5 ? vec2(2.1,3.5) : (style<2.5 ? vec2(3.0,3.6) : (style<3.5 ? vec2(4.6,4.4) : vec2(2.7,3.3)));",
 "    vec2 id = floor(uv/cell);",
 "    vec2 f = fract(uv/cell);",
-"    float win = step(0.22,f.x)*step(f.x,0.78)*step(0.25,f.y)*step(f.y,0.75);",
+"    float win = step(0.26,f.x)*step(f.x,0.74)*step(0.28,f.y)*step(f.y,0.72);",
 "    if(style>2.5 && style<3.5) win *= step(0.55, hash(id*3.1 + vWin.y));",  // warehouses: sparse high windows
-"    float lit = step(style<2.5?0.5:0.42, hash(id + vWin.y*17.0));",
+"    float lit = step(style<2.5?0.5:0.42, hash(id*1.7 + vWin.y*3.0));",
 "    vec3 glassDay = style<1.5 ? vec3(0.30,0.46,0.62) : vec3(0.22,0.33,0.46);",
-"    vec3 glassNight = mix(vec3(0.05,0.07,0.12), vec3(1.0,0.78,0.42), lit);",
+"    vec3 glassNight = mix(vec3(0.06,0.08,0.13), vec3(0.98,0.76,0.44)*(0.85+0.3*hash(id*2.3+vWin.y)), lit);",
 "    vec3 glass = mix(glassDay, glassNight, uNight);",
 "    col = mix(col, glass*(0.35+0.65*diff) + glass*uNight*lit*0.55, win*0.92);",
 "    // ground-floor shopfronts: dark glass band + a stripe of sign color",
@@ -643,29 +721,38 @@ var GFS = [
 "float ghash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }",
 "void main(){",
 "  vec2 xz = vWorld.xz;",
-"  float speckle = 0.92 + 0.16*ghash(floor(xz*1.7));",
-"  // base land: grass with a little patchiness, so the town sits on ground, not a void",
-"  vec3 grass = vec3(0.30,0.52,0.26) * (0.85+0.3*ghash(floor(xz/9.0))) * speckle;",
-"  vec3 col = grass * uAmb * 1.5;",
+"  float speckle = 0.94 + 0.12*ghash(floor(xz*1.7));",
+"  // Lighting: mostly neutral so surface hues survive. (The old shader",
+"  // multiplied by the blue ambient and heavy blue fog, which washed",
+"  // every surface out to pale blue.) Night keeps a dim cool cast.",
+"  float lum = dot(uAmb, vec3(0.3333));",
+"  vec3 light = mix(vec3(0.30,0.34,0.46), vec3(1.06,1.03,0.97), clamp(lum*2.1,0.0,1.0));",
+"  // base land: saturated grass with patchiness",
+"  vec3 grass = vec3(0.24,0.56,0.20) * (0.85+0.3*ghash(floor(xz/9.0))) * speckle;",
+"  vec3 col = grass;",
 "  float inCity = step(abs(xz.x), uHalf) * step(abs(xz.y), uHalf);",
-"  // city blocks: pale sidewalk slabs with seams",
+"  vec2 p = xz + uHalf;",
+"  vec2 cell = mod(p, uPitch);",
+"  vec2 blockId = floor(p/uPitch);",
+"  // block interiors: grass or warm earth per block, sidewalk band at the edges",
+"  vec3 earth = vec3(0.56,0.44,0.29) * (0.88+0.24*ghash(floor(xz*1.3)));",
+"  vec3 interior = mix(grass, earth, step(0.55, ghash(blockId)));",
 "  vec2 seam = abs(fract(xz/3.0)-0.5);",
 "  float seamLine = step(0.46, max(seam.x, seam.y));",
-"  vec3 walkCol = vec3(0.62,0.60,0.56) * (1.0-0.25*seamLine) * speckle;",
-"  vec3 city = walkCol;",
+"  vec3 walkCol = vec3(0.68,0.63,0.56) * (1.0-0.25*seamLine) * speckle;",
+"  float edgeD = min(min(cell.x, cell.y), min(uBlock-cell.x, uBlock-cell.y));",
+"  vec3 city = mix(walkCol, interior, step(2.4, edgeD));",
 "  // paved plazas around the tower and the station forecourt",
 "  float plazaT = step(length(xz-vec2(0.0,0.0)), 30.0);",
 "  float plazaS = step(length(xz-vec2(132.0,-128.0)), 26.0);",
 "  float tile = step(0.5, fract((xz.x+xz.y)/3.4));",
-"  vec3 plazaCol = mix(vec3(0.66,0.58,0.48), vec3(0.58,0.50,0.42), tile) * (1.0-0.3*seamLine);",
+"  vec3 plazaCol = mix(vec3(0.66,0.57,0.46), vec3(0.58,0.50,0.42), tile) * (1.0-0.3*seamLine);",
 "  city = mix(city, plazaCol, clamp(plazaT+plazaS,0.0,1.0));",
 "  // harbor yard: packed dirt and gravel in the warehouse quarter",
 "  float yard = step(54.0, xz.x) * step(54.0, xz.y);",
-"  vec3 dirt = vec3(0.48,0.40,0.30) * (0.8+0.4*ghash(floor(xz*2.3)));",
+"  vec3 dirt = vec3(0.50,0.41,0.30) * (0.8+0.4*ghash(floor(xz*2.3)));",
 "  city = mix(city, dirt, yard*0.85);",
 "  // ordinary streets between the blocks (avenues + ring are geometry on top)",
-"  vec2 p = xz + uHalf;",
-"  vec2 cell = mod(p, uPitch);",
 "  float road = clamp(step(uBlock, cell.x) + step(uBlock, cell.y), 0.0, 1.0);",
 "  vec3 asphalt = vec3(0.13,0.14,0.17) * (0.8+0.35*ghash(floor(xz*2.9)));",
 "  city = mix(city, asphalt, road);",
@@ -675,22 +762,24 @@ var GFS = [
 "  // zebra stripes at street crossings",
 "  float cw = step(abs(cell.x-uBlock-(uPitch-uBlock)*0.5), 2.8) * step(abs(cell.y-uBlock-(uPitch-uBlock)*0.5), 2.8) * step(0.5, fract(xz.x/1.3));",
 "  city = mix(city, vec3(0.88,0.88,0.85), cw*road*0.55);",
-"  col = mix(col, city*uAmb*1.45, inCity);",
-"  col = mix(col, vCol*uAmb*1.5*speckle, step(0.05, vCol.g-vCol.r));", // park patches keep their green
+"  col = mix(col, city, inCity);",
+"  col = mix(col, vCol*speckle*1.15, step(0.05, vCol.g-vCol.r));", // park patches keep their green
 "  // boardwalk planks along the promenade",
 "  float prom = step(uHalf-10.0, xz.y) * step(xz.y, uHalf+4.0);",
 "  float plank = 0.85 + 0.15*step(0.5, fract(xz.x/2.2));",
-"  col = mix(col, vec3(0.52,0.40,0.28)*uAmb*plank*1.7, prom*0.92);",
+"  col = mix(col, vec3(0.54,0.41,0.28)*plank*1.15, prom*0.92);",
 "  // stone quay band, then a sandy shore where the land meets the water",
 "  float quay = step(uHalf+4.0, xz.y) * step(xz.y, uHalf+10.0);",
 "  float qseam = step(0.44, abs(fract(xz.x/4.0)-0.5));",
-"  col = mix(col, vec3(0.50,0.50,0.52)*uAmb*1.5*(1.0-0.3*qseam), quay);",
-"  float sand = step(uHalf+10.0, xz.y) * step(xz.y, uHalf+16.0);",
-"  col = mix(col, vec3(0.80,0.70,0.48)*uAmb*1.55*speckle, sand);",
-"  float wat = step(uHalf+16.0, xz.y);",
+"  col = mix(col, vec3(0.52,0.52,0.54)*(1.0-0.3*qseam), quay);",
+"  float sand = step(uHalf+10.0, xz.y) * step(xz.y, uHalf+12.0);",
+"  col = mix(col, vec3(0.82,0.71,0.48)*speckle, sand);",
+"  float wat = step(uHalf+12.0, xz.y);",
 "  float shimmer = 0.9 + 0.18*sin(xz.x*0.35 + uTime*1.3) * sin(xz.y*0.5 - uTime*0.9);",
 "  col = mix(col, col*shimmer + vec3(0.02,0.03,0.05)*uNight, wat);",
-"  float fogF = smoothstep(uFogNear, uFogFar, vDist);",
+"  col *= light;",
+"  // gentler, later fog on the ground so near surfaces keep their color",
+"  float fogF = smoothstep(uFogNear*1.7, uFogFar*1.6, vDist) * 0.65;",
 "  col = mix(col, uFogCol, fogF);",
 "  gl_FragColor = vec4(col, 1.0);",
 "}"
@@ -712,9 +801,32 @@ function program(vs, fs){
 var progB = program(VS, FS);
 var progG = program(GVS, GFS);
 
+/* lighthouse beam: soft additive cone, bright at the lamp, fading out */
+var BVS = [
+"attribute vec3 aPos; attribute vec3 aNor;",
+"uniform mat4 uMVP; uniform mat4 uModel; uniform vec3 uCam;",
+"varying float vT; varying vec3 vNor; varying vec3 vWorld;",
+"void main(){ vec4 w=uModel*vec4(aPos,1.0); vWorld=w.xyz; vNor=aNor; vT=clamp(aPos.y/85.0,0.0,1.0); gl_Position=uMVP*vec4(aPos,1.0); }"
+].join("\n");
+var BFS = [
+"precision mediump float;",
+"varying float vT; varying vec3 vNor; varying vec3 vWorld;",
+"uniform vec3 uCam; uniform float uBeamA;",
+"void main(){",
+"  vec3 V = normalize(uCam - vWorld);",
+"  float facing = abs(dot(normalize(vNor), V));",
+"  float along = pow(1.0-vT, 1.7);",
+"  float edge = smoothstep(0.0, 0.55, facing);",
+"  float a = uBeamA * along * edge;",
+"  gl_FragColor = vec4(vec3(1.0,0.84,0.48)*a, a);",
+"}"
+].join("\n");
+var progBeam = program(BVS, BFS);
+
 function locs(p, names){ var o={}; names.forEach(function(n){ o[n]=gl.getUniformLocation(p,n); }); return o; }
 var UB = locs(progB, ["uMVP","uModel","uCam","uSunDir","uSunCol","uAmb","uFogCol","uFogNear","uFogFar","uNight","uTime","uTint"]);
 var UG = locs(progG, ["uMVP","uCam","uAmb","uFogCol","uFogNear","uFogFar","uPitch","uBlock","uHalf","uNight","uTime"]);
+var UBeam = locs(progBeam, ["uMVP","uModel","uCam","uBeamA"]);
 
 /* ---------- tiny mat4 helpers ---------- */
 function mIdent(){ return [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]; }
@@ -782,6 +894,13 @@ Geo.prototype.cone = function(x,y,z,r,h,col,seg,rTop){
     var nx=Math.cos((a0+a1)/2), nz=Math.sin((a0+a1)/2);
     if(rTop>0) this.quad(p0,p1,t1,t0,[nx,0.25,nz],col,null);
     else this.tri(p0,p1,t0,[nx,0.45,nz],col);
+  }
+  if(rTop>0){ // cap the truncated top so hills read as solid domes from above
+    var topC=[x,y+h,z];
+    for(var ci=0;ci<seg;ci++){
+      var ca0=ci/seg*Math.PI*2, ca1=(ci+1)/seg*Math.PI*2;
+      this.tri([x+Math.cos(ca1)*rTop,y+h,z+Math.sin(ca1)*rTop],[x+Math.cos(ca0)*rTop,y+h,z+Math.sin(ca0)*rTop],topC,[0,1,0],col);
+    }
   }
 };
 Geo.prototype.upload = function(){
@@ -1008,7 +1127,7 @@ city.cranes.forEach(function(cr){
       flat(at,0,W,2*H,0.05,ASPH);
       flat(at-W/2-0.3,0,0.5,2*H,0.07,WHITE); flat(at+W/2+0.3,0,0.5,2*H,0.07,WHITE);
       [-4.65,4.65].forEach(function(off){ for(var s=-H+4;s<H-4;s+=7) flat(at+off,s,0.32,3.4,0.08,WHITE); });
-      geoCity.box(at,0,0,2.2,0.30,2*H,MED,null); // planted median
+      medianRun("z"); // planted median, broken at crossings
       [-1,1].forEach(function(sd){
         geoCity.box(at+sd*(W/2+0.55),0,0,0.7,0.34,2*H,CURB,null);
         geoCity.box(at+sd*(W/2+1.15),0,0,0.55,0.10,2*H,GUT,null);
@@ -1019,7 +1138,7 @@ city.cranes.forEach(function(cr){
       flat(0,at,2*H,W,0.05,ASPH);
       flat(0,at-W/2-0.3,2*H,0.5,0.07,WHITE); flat(0,at+W/2+0.3,2*H,0.5,0.07,WHITE);
       [-4.65,4.65].forEach(function(off){ for(var s=-H+4;s<H-4;s+=7) flat(s,at+off,3.4,0.32,0.08,WHITE); });
-      geoCity.box(0,0,at,2*H,0.30,2.2,MED,null);
+      medianRun("x");
       [-1,1].forEach(function(sd){
         geoCity.box(0,0,at+sd*(W/2+0.55),2*H,0.34,0.7,CURB,null);
         geoCity.box(0,0,at+sd*(W/2+1.15),2*H,0.10,0.55,GUT,null);
@@ -1028,15 +1147,30 @@ city.cranes.forEach(function(cr){
       });
     }
   }
+  /* median segments stop short of each lit crossing, leaving a refuge
+     island (curb pad) where the zebra crossing passes through */
+  function medianRun(axis){
+    var at=18, H=CITY.HALF, gaps=[-54,18,54];
+    var cuts=[-H];
+    gaps.forEach(function(g){ cuts.push(g-13.5, g+13.5); });
+    cuts.push(H);
+    for(var i=0;i<cuts.length;i+=2){
+      var a=cuts[i], b=cuts[i+1], len=b-a;
+      if(len<1) continue;
+      if(axis==="z") geoCity.box(at,0,(a+b)/2,2.2,0.30,len,MED,null);
+      else geoCity.box((a+b)/2,0,at,len,0.30,2.2,MED,null);
+    }
+    gaps.forEach(function(g){
+      if(axis==="z") geoCity.box(at,0,g,2.6,0.22,7.5,CURB,null);
+      else geoCity.box(g,0,at,7.5,0.22,2.6,CURB,null);
+    });
+  }
   avenue("z"); avenue("x");
-  /* intersections: zebra crossings on all four sides + stop lines */
+  /* intersections: zebra crossings split at the median + stop lines */
   ROADS.intersections.forEach(function(ix){
     var W=18;
+    crosswalkStripes(ix).forEach(function(st){ flat(st.x, st.z, st.w, st.d, 0.09, WHITE); });
     [-1,1].forEach(function(sd){
-      for(var i=0;i<5;i++){
-        flat(ix.x-W/2+2+i*3.6, ix.z+sd*(W/2+3.4), 2.0, 3.2, 0.09, WHITE);
-        flat(ix.x+sd*(W/2+3.4), ix.z-W/2+2+i*3.6, 3.2, 2.0, 0.09, WHITE);
-      }
       flat(ix.x, ix.z+sd*(W/2+6.2), W-2, 0.55, 0.09, WHITE);
       flat(ix.x+sd*(W/2+6.2), ix.z, 0.55, W-2, 0.09, WHITE);
     });
@@ -1152,8 +1286,11 @@ ROADS.intersections.forEach(function(ix){
 });
 var meshTL = geoTL.upload();
 var geoLamp = new Geo();
-geoLamp.box(0,0,0, 0.5,0.5,0.5, [1,1,1], null);
+geoLamp.box(0,0,0, 0.66,0.66,0.18, [1,1,1], null);   // lamp disc facing its approach
 var meshLamp = geoLamp.upload();
+var geoGlow = new Geo();
+geoGlow.box(0,0,0, 1.9,1.9,0.1, [1,1,1], null);       // soft halo, drawn additive
+var meshGlow = geoGlow.upload();
 
 /* little fishing boat: hull, cabin, mast. Bobs and drifts. */
 var geoBoat = new Geo();
@@ -1458,16 +1595,26 @@ function frame(now){
   var tlState = trafficLightState(timeS);
   var LAMP_ON = {red:[1.5,0.18,0.12], amber:[1.5,0.85,0.15], green:[0.2,1.4,0.35]};
   var LAMP_OFF = [0.16,0.16,0.18];
-  ROADS.intersections.forEach(function(ix){
-    [[-11.5,-11.5,"ns"],[11.5,11.5,"ns"],[-11.5,11.5,"ew"],[11.5,-11.5,"ew"]].forEach(function(cn){
-      var state = cn[2]==="ns" ? tlState.ns : tlState.ew;
-      ["red","amber","green"].forEach(function(name, li){
-        var model=mTrans(ix.x+cn[0], 4.95-li*0.62, ix.z+cn[1]);
-        gl.uniformMatrix4fv(UB.uModel,false,model);
-        gl.uniform3fv(UB.uTint, state===name ? LAMP_ON[name] : LAMP_OFF);
-        gl.uniformMatrix4fv(UB.uMVP,false,mMul(vp,model));
-        gl.drawElements(gl.TRIANGLES, meshLamp.count, gl.UNSIGNED_INT, 0);
-      });
+  trafficLightHeads().forEach(function(hd){
+    var state = hd.axis==="ns" ? tlState.ns : tlState.ew;
+    // lamps sit on the road-facing side of the head, aimed at oncoming traffic
+    var ox = hd.axis==="ns" ? 0 : -hd.face*0.5, oz = hd.axis==="ns" ? -hd.face*0.5 : 0;
+    var rot = hd.axis==="ns" ? (hd.face>0?0:Math.PI) : (hd.face>0?Math.PI/2:-Math.PI/2);
+    ["red","amber","green"].forEach(function(name, li){
+      var model=mMul(mTrans(hd.x+ox, 4.95-li*0.66, hd.z+oz), mRotY(rot));
+      gl.uniformMatrix4fv(UB.uModel,false,model);
+      gl.uniform3fv(UB.uTint, state===name ? LAMP_ON[name] : LAMP_OFF);
+      gl.uniformMatrix4fv(UB.uMVP,false,mMul(vp,model));
+      gl.drawElements(gl.TRIANGLES, meshLamp.count, gl.UNSIGNED_INT, 0);
+      if(state===name){ // additive halo so the active color reads from down the street
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
+        bindGeo(meshGlow, progB, true);
+        var on=LAMP_ON[name];
+        gl.uniform3fv(UB.uTint,[on[0]*0.16,on[1]*0.16,on[2]*0.16]);
+        gl.drawElements(gl.TRIANGLES, meshGlow.count, gl.UNSIGNED_INT, 0);
+        gl.depthMask(true); gl.disable(gl.BLEND);
+        bindGeo(meshLamp, progB, true);
+      }
     });
   });
 
@@ -1504,13 +1651,17 @@ function frame(now){
 
   /* the lighthouse beam sweeps once it gets properly dark */
   if(night>0.35){
-    bindGeo(meshBeam, progB, true);
+    gl.useProgram(progBeam);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
+    bindGeo(meshBeam, progBeam, false);
     var lh=city.lighthouse;
     var beamModel=mMul(mTrans(lh.x,20.2,lh.z), mMul(mRotY(timeS*0.45), mMul(mRotX(Math.PI/2+0.06), mScale(1,1,1))));
-    gl.uniformMatrix4fv(UB.uModel,false,beamModel);
-    gl.uniform3fv(UB.uTint,[1.15,1.05,0.75]);
-    gl.uniformMatrix4fv(UB.uMVP,false,mMul(vp,beamModel));
+    gl.uniformMatrix4fv(UBeam.uModel,false,beamModel);
+    gl.uniform3fv(UBeam.uCam,cam);
+    gl.uniform1f(UBeam.uBeamA, 0.5*Math.min(1,(night-0.35)/0.4));
+    gl.uniformMatrix4fv(UBeam.uMVP,false,mMul(vp,beamModel));
     gl.drawElements(gl.TRIANGLES, meshBeam.count, gl.UNSIGNED_INT, 0);
+    gl.depthMask(true); gl.disable(gl.BLEND);
   }
 }
 requestAnimationFrame(frame);
