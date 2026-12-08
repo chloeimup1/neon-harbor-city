@@ -2,39 +2,52 @@
 
 Every city has that one evening walk you never forget — down to the water,
 past the lit windows, somebody's radio drifting out of a doorway. Neon Harbor
-City is my attempt to bottle that walk. It's a small procedurally generated
-3D city you can wander on foot or drift over in fly mode, built with a
-hand-rolled WebGL renderer in a single HTML file. No libraries, no downloads:
-open it and you're standing on the promenade.
+City is my attempt to bottle that walk.
 
-It was made for the make.fun bounty *"Build the best 3D city explorer"*, and
-the brief I set myself was simple: make it feel like a place, not a tech demo.
-So the streets have names for their neighborhoods, the museum has a foghorn,
-and the station clock is never late.
+I laid this little town out street by street, and I tried to give every
+neighborhood its own character, the way real towns do. The Old Town is brick
+and terracotta, all pitched roofs, chimneys, and shop awnings, with market
+stalls along the sidewalk. Downtown is glass — towers with setbacks and gold
+crowns, festival banners on the lamp posts, planters on the corners. Out by
+the water it's warehouses with sawtooth roofs, stacked containers in five
+colors, and two orange cranes, one of them forever mid-lift. The Garden
+District keeps things low and leafy: hedges, blossom trees, and a gazebo in
+Willow Park where the chess club hides from the rain. And at the east end of
+the promenade there's a lighthouse — red and white bands, a keeper's cottage
+next door. Come back after dark and its beam sweeps the whole bay.
+
+It's one HTML file with a small WebGL renderer I wrote by hand. No libraries,
+no downloads. Open it and you're standing on the boardwalk with the skyline
+in front of you and fishing boats bobbing behind you.
+
+I built it for the make.fun bounty *"Build the best 3D city explorer"*, and
+the brief I set myself was simple: make it feel like a place, not a demo.
+So the museum has columns and a foghorn, the station clock is never late,
+and there's one famous bench in Willow Park that couples fight over at
+sunset.
 
 ## Taking the tour
 
 Open `index.html` in a browser (or serve the folder — see below) and press
-**Start Exploring**. You begin on the waterfront promenade with the whole
-skyline in front of you. From there, follow the ★ markers on the minimap.
-There are six landmarks worth finding:
+**Start Exploring**. From the promenade, follow the ★ markers on the minimap.
+Six landmarks are tucked around town:
 
 | Landmark | Where you'll find it |
 |---|---|
-| ★ Central Tower | Downtown — you can't miss the spire |
-| ★ Harbor Museum | Old Town, northwest |
-| ★ Union Station | Uptown, northeast |
-| ★ Skyline Arena | Harbor District, southeast |
-| ★ Willow Park | Garden District, west |
-| ★ Neon Harbor | The waterfront, south — right where you started |
+| ★ Central Tower | Downtown — 64 metres, gold spire, you can't miss it |
+| ★ Harbor Museum | Old Town, northwest — look for the columns |
+| ★ Union Station | Uptown, northeast — arched roof, clock tower |
+| ★ Skyline Arena | Harbor District, southeast — the oval ring |
+| ★ Willow Park | Garden District, west — paths, blossom trees, gazebo |
+| ★ Neon Harbor | The waterfront — walk east for the lighthouse |
 
 Walk up to one (or press **E** nearby) and you'll get its little guidebook
-card. The HUD keeps track of which district you're in and which way you're
-facing, and the discovery counter quietly keeps score: 6/6 means you've seen
-the whole town.
+card. The HUD keeps track of your district and heading, and the counter
+quietly keeps score: 6/6 means you've seen the whole town.
 
-My personal recommendation: find the tower first while it's light, then hit
-**N** somewhere up high and watch the windows come on.
+My recommendation: find the tower while it's light, wander the Old Town
+market stalls, then press **N** somewhere up high. The shopfronts glow, the
+windows come on one by one, and the lighthouse starts its slow sweep.
 
 ## Controls
 
@@ -46,29 +59,37 @@ My personal recommendation: find the tower first while it's light, then hit
 | **F** | Toggle fly mode |
 | **Space / C** | Fly up / down |
 | **E** or click | Read a nearby landmark |
-| **N** | Day / night — the windows light up after dark |
+| **N** | Day / night — windows, shopfronts, and the lighthouse beam |
 | **M** | Ambient city sound on/off |
 | Touch: left stick | Move |
 | Touch: drag right side | Look around |
 | On-screen buttons | Fly, Night, Sound |
 
-## How the city is put together
+## How the town is put together
 
-The city is generated from a seed, so it's the same town every visit: a 9×9
-grid of blocks, 130-odd buildings that grow taller toward downtown and taper
-off toward the edges, four parks with trees, street lamps along the avenues,
-a harbor to the south, and 26 cars actually driving the streets. Walk into a
-building and you'll stop — collision is resolved properly, circle against
-each building's footprint, so alleys and sidewalks behave. Fly mode lifts you
-over the rooftops when you want the postcard view.
+The layout is fixed by a seed, so it's the same town on every visit — the
+same crooked corner in the Old Town, the same twin towers downtown holding
+hands across a skybridge. A 9×9 grid of blocks holds 160-odd buildings.
+Footprints wobble a little, the way hand-placed things do: some buildings
+grow an L-shaped wing, downtown pairs share a crown, and rooftops collect
+water towers, AC boxes, and antennas. Four parks break up the grid, 26 cars
+drive the avenues, seven boats drift and bob on the harbor swell, and clouds
+slide slowly over the rooftops.
 
-Under the hood it's a small custom WebGL engine. The whole city is merged
-into a single draw call, and the windows are procedural, drawn in the
-fragment shader with a per-building pattern so no two facades light up quite
-the same way at night. Roads, sidewalks, and dashed center lines live in the
-ground shader. There's distance fog, simple Lambert lighting, a capped pixel
-ratio so phones don't melt, and a gentle WebAudio city hum if you turn the
-sound on (it only ever starts after you ask it to).
+Walk into a wall and you'll stop — collision is resolved properly, circle
+against each building's footprint, so alleys and sidewalks behave. Fly mode
+lifts you over the rooftops when you want the postcard view.
+
+Under the hood, the whole static town — every roof, awning, bench, container,
+and crane — is merged into a single draw call. Windows are drawn in the
+fragment shader, and each district gets its own rhythm: tight glass grids
+downtown, smaller warm panes in the Old Town, sparse high windows on the
+warehouses. Ground floors get shopfront glass and a stripe of sign color
+that glows after dark. Roads, crosswalks, dashed center lines, and the
+boardwalk planks live in the ground shader. There's distance fog, simple
+Lambert lighting, a capped pixel ratio so phones don't melt, and a gentle
+WebAudio city hum if you turn the sound on (it only ever starts after you
+ask it to).
 
 ## Running it locally
 
@@ -82,20 +103,25 @@ Or just open `index.html` directly — everything is inline.
 
 ## Tests
 
-The core logic (city generation, collision, movement, traffic, landmarks)
-lives in a DOM-free script block, so the test suite loads the actual shipped
-code out of `index.html` and exercises it headlessly:
+The town layout, movement, collision, traffic, and boats live in a DOM-free
+script block, so the test suite loads the actual shipped code out of
+`index.html` and exercises it headlessly:
 
 ```bash
-node tests/sim-test.js      # 17 tests of the shipped core logic
+node tests/sim-test.js      # 23 tests of the shipped core logic
 node tests/render-shot.js   # software-renders a proof frame to tests/screenshot.png
 ```
 
-The suite checks generation determinism, that no two buildings overlap,
-collision push-out, walk/sprint/fly math, traffic wrapping, and landmark
-proximity — including an 8,000-step random-walk simulation proving the
-player can never end up inside a building. That last test caught a real
-corner-case bug during development, which is exactly what it's for.
+The suite checks that the layout is stable for a given seed, that no two
+buildings overlap (L wings and twin towers included), collision push-out,
+walk/sprint/fly math, traffic and boat wrapping, landmark proximity, and an
+8,000-step random-walk simulation proving the player can never end up inside
+a building. It also checks the things that make the town feel like a town:
+downtown really does tower over the Old Town, the brick palette really is
+redder than the glass, every landmark has its own silhouette, and the
+benches, stalls, hedges, and cranes are all where they should be. That
+random-walk test caught a real corner-case bug during development, which is
+exactly what it's for.
 
 ## License
 
