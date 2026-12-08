@@ -47,10 +47,10 @@
 <div class="hud" id="toast"></div>
 <div class="hud" id="cross">+</div>
 <div class="hud" id="help">
-  <b>WASD</b> move · <b>Mouse</b> look · <b>Shift</b> sprint<br>
-  <b>Space / C</b> up &amp; down (fly) · <b>F</b> fly mode<br>
-  <b>E</b> or click a landmark · <b>N</b> day/night · <b>M</b> sound<br>
-  Touch: left stick moves, drag right side to look
+  <b>WASD</b> to wander · <b>Mouse</b> to look · <b>Shift</b> to hurry<br>
+  <b>F</b> to fly (<b>Space</b> up, <b>C</b> down) · <b>N</b> for night<br>
+  <b>E</b> reads a landmark card · <b>M</b> city sounds<br>
+  On touch: left stick walks, drag to look around
 </div>
 <div class="hud" id="card"><span class="tag" id="cardTag">Landmark</span><h2 id="cardTitle"></h2><p id="cardText"></p></div>
 <div class="hud" id="btns">
@@ -62,8 +62,8 @@
 
 <div id="start">
   <h1>NEON <span>HARBOR</span> CITY</h1>
-  <p>A procedurally generated 3D city you can walk, fly and explore — downtown towers, a harbor, parks, a museum, moving traffic and a full day/night cycle with lit windows.</p>
-  <p><b>WASD</b> + mouse to explore · <b>F</b> to fly · <b>N</b> for night · find all <b>6 landmarks ★</b></p>
+  <p>Welcome in. This is a small harbor city with a tall tower, a museum that smells of rope and brass, and a park bench everybody fights over at sunset. Wander it on foot, or take to the sky — either way, there are six landmarks waiting for you.</p>
+  <p><b>WASD</b> + mouse to wander · <b>F</b> to fly · <b>N</b> when you're ready for the city lights · find all <b>6 landmarks ★</b></p>
   <button id="startBtn">Start Exploring</button>
 </div>
 
@@ -160,17 +160,17 @@ function generateCity(seed){
 
   var landmarks = [
     {id:"tower",   name:"Central Tower",   tag:"Landmark · Downtown", x:0, z:0, r:16,
-     text:"The tallest spire in Neon Harbor City — 64 metres of glass and light. On clear nights its beacon can be seen from the harbor. You found the heart of the city!"},
+     text:"Sixty-four metres of glass with a gold beacon on top — on a clear night the ferry captains steer by it. Office workers swear the 40th-floor coffee cart makes the best kopi in the district, and on Fridays the whole spire glows amber for the weekend. You found the heart of the city."},
     {id:"museum",  name:"Harbor Museum",   tag:"Landmark · Old Town", x:-half+30, z:-half+30, r:15,
-     text:"Home to 300 years of maritime history: ship models, lighthouse lenses and the famous brass foghorn that still sounds at dusk."},
+     text:"Three hundred years of salt and rope under one roof: ship models no bigger than your hand, a lighthouse lens taller than a person, and the great brass foghorn that still sounds at dusk, mostly out of habit. The retired sailors who volunteer here will talk your ear off — let them."},
     {id:"station", name:"Union Station",   tag:"Landmark · Uptown", x:half-30, z:-half+34, r:15,
-     text:"Trains leave every 12 minutes for the coast. The clock tower has never been late — locals set their watches by it."},
+     text:"Trains for the coast leave every twelve minutes, and the clock above the concourse has never once been late — half the neighborhood sets its watch by it. Grab a bun from the stall by platform two; the auntie there has been folding the same perfect pleats for thirty years."},
     {id:"arena",   name:"Skyline Arena",   tag:"Landmark · Harbor District", x:half-34, z:half-30, r:15,
-     text:"Concerts, games and the annual Lantern Festival finals. On event nights the whole district glows."},
+     text:"Home games, graduation nights, and the Lantern Festival finals every spring, when ten thousand paper lights go up at once and the whole district smells of grilled corn. Even on quiet days, kids practice skateboard tricks on the wide front steps."},
     {id:"park",    name:"Willow Park",     tag:"Landmark · Garden District", x:-half+1*CITY.PITCH+CITY.PITCH/2, z:-half+2*CITY.PITCH+CITY.PITCH/2, r:16,
-     text:"The city's green lung: willows, a duck pond and the best sunset bench in town. Joggers swear by the 6 a.m. loop."},
+     text:"The city's green lung: old willows leaning over a duck pond, chess tables that fill up by seven, and one famous bench facing west that couples have been claiming at sunset for generations. The 6 a.m. joggers run the loop; everyone else just comes for the shade."},
     {id:"harbor",  name:"Neon Harbor",     tag:"Landmark · Waterfront", x:0, z:half+14, r:18,
-     text:"Fishing boats, ferries and the neon sign that gave the city its name. Watch the water sparkle at night — best viewed from the promenade."}
+     text:"Fishing boats come in with the dawn, ferries sigh in and out all day, and the old neon sign that gave the city its name still buzzes pink over the water. Best seat in town: the promenade railing, night market snacks in hand, watching the harbor lights double themselves on the waves."}
   ];
   // snap landmark x/z to their tagged buildings where applicable
   buildings.forEach(function(b){
@@ -340,7 +340,7 @@ var FS = [
 "    vec2 f = fract(uv/cell);",
 "    float win = step(0.22,f.x)*step(f.x,0.78)*step(0.25,f.y)*step(f.y,0.75);",
 "    float lit = step(0.45, hash(id + vWin.y*17.0));",
-"    vec3 glassDay = vec3(0.16,0.24,0.34);",
+"    vec3 glassDay = vec3(0.22,0.33,0.46);",
 "    vec3 glassNight = mix(vec3(0.05,0.07,0.12), vec3(1.0,0.78,0.42), lit);",
 "    vec3 glass = mix(glassDay, glassNight, uNight);",
 "    float glow = uNight * lit * 0.55;",
@@ -527,7 +527,8 @@ var meshSky = geoSky.upload();
 /* ============================================================
    GAME LOOP / INPUT / HUD
    ============================================================ */
-var player = {x: 6, y: CITY.EYE, z: CITY.HALF - 20, yaw: Math.PI, pitch: 0.02, fly:false};
+/* start on the promenade, facing the skyline with the tower framed ahead */
+var player = {x: 10, y: CITY.EYE, z: CITY.HALF - 14, yaw: 0.06, pitch: 0.05, fly:false};
 var keys = {};
 var night = 0, nightTarget = 0;          // 0 day .. 1 night
 var started = false, found = {};
@@ -548,7 +549,7 @@ function showCard(l){
   if(!found[l.id]){
     found[l.id] = true;
     var n = Object.keys(found).length;
-    toast("Landmark found: " + l.name + "  (" + n + "/6)" + (n===6 ? " — City fully explored! 🎉" : ""));
+    toast("★ " + l.name + "  (" + n + "/6)" + (n===6 ? " — that's the whole town. Nicely wandered! 🎉" : ""));
   }
 }
 function hideCard(){ currentCard=null; $("card").style.display="none"; }
@@ -667,7 +668,7 @@ $("btnSound").addEventListener("click", toggleAudio);
 $("startBtn").addEventListener("click", function(){
   started=true; $("start").style.display="none";
   if(!isTouch && canvas.requestPointerLock) canvas.requestPointerLock();
-  toast("Welcome to Neon Harbor City! Find the 6 landmarks ★");
+  toast("Welcome to Neon Harbor City — the tower's straight ahead ★");
 });
 
 /* ---------- minimap ---------- */
@@ -709,7 +710,7 @@ window.addEventListener("resize", resize); resize();
 /* ---------- render ---------- */
 function lerp(a,b,t){ return a+(b-a)*t; }
 function lerp3(a,b,t){ return [lerp(a[0],b[0],t), lerp(a[1],b[1],t), lerp(a[2],b[2],t)]; }
-var DAY = {sky:[0.45,0.68,0.92], fog:[0.62,0.78,0.95], sun:[1.05,1.0,0.9], amb:[0.42,0.46,0.52], sunDir:[0.45,0.85,0.3]};
+var DAY = {sky:[0.52,0.72,0.94], fog:[0.70,0.82,0.96], sun:[1.08,1.02,0.88], amb:[0.46,0.49,0.54], sunDir:[0.45,0.85,0.3]};
 var NIGHT = {sky:[0.03,0.05,0.12], fog:[0.05,0.07,0.16], sun:[0.22,0.26,0.4], amb:[0.16,0.18,0.26], sunDir:[-0.3,0.7,-0.4]};
 
 var lastT = performance.now(), timeS = 0;
@@ -758,7 +759,7 @@ function frame(now){
   gl.useProgram(progG);
   gl.uniformMatrix4fv(UG.uMVP,false,vp); gl.uniform3fv(UG.uCam,cam);
   gl.uniform3fv(UG.uAmb,amb); gl.uniform3fv(UG.uFogCol,fog);
-  gl.uniform1f(UG.uFogNear,90); gl.uniform1f(UG.uFogFar,420);
+  gl.uniform1f(UG.uFogNear,110); gl.uniform1f(UG.uFogFar,480);
   gl.uniform1f(UG.uPitch,CITY.PITCH); gl.uniform1f(UG.uBlock,CITY.BLOCK); gl.uniform1f(UG.uHalf,CITY.HALF);
   gl.uniform1f(UG.uNight,night); gl.uniform1f(UG.uTime,timeS);
   bindGeo(meshGround, progG, false); gl.drawElements(gl.TRIANGLES, meshGround.count, gl.UNSIGNED_INT, 0);
@@ -769,7 +770,7 @@ function frame(now){
   gl.useProgram(progB);
   gl.uniform3fv(UB.uCam,cam); gl.uniform3fv(UB.uSunDir,sunDir); gl.uniform3fv(UB.uSunCol,sun);
   gl.uniform3fv(UB.uAmb,amb); gl.uniform3fv(UB.uFogCol,fog);
-  gl.uniform1f(UB.uFogNear,90); gl.uniform1f(UB.uFogFar,420);
+  gl.uniform1f(UB.uFogNear,110); gl.uniform1f(UB.uFogFar,480);
   gl.uniform1f(UB.uNight,night); gl.uniform1f(UB.uTime,timeS);
   var ident=mIdent();
   gl.uniform3fv(UB.uTint,[1,1,1]);

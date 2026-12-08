@@ -1,27 +1,40 @@
-# Neon Harbor City — 3D City Explorer
+# Neon Harbor City
 
-A procedurally generated 3D city you can walk, fly and explore in the browser.
-Built with a **hand-rolled WebGL renderer** (no libraries) in a **single
-`index.html`** with **zero external dependencies** — it runs offline and from
-any static host.
+Every city has that one evening walk you never forget — down to the water,
+past the lit windows, somebody's radio drifting out of a doorway. Neon Harbor
+City is my attempt to bottle that walk. It's a small procedurally generated
+3D city you can wander on foot or drift over in fly mode, built with a
+hand-rolled WebGL renderer in a single HTML file. No libraries, no downloads:
+open it and you're standing on the promenade.
 
-## How to explore
+It was made for the make.fun bounty *"Build the best 3D city explorer"*, and
+the brief I set myself was simple: make it feel like a place, not a tech demo.
+So the streets have names for their neighborhoods, the museum has a foghorn,
+and the station clock is never late.
 
-Open `index.html` in a browser (or serve the folder, see below) and press
-**Start Exploring**. You begin on the waterfront promenade. Wander the streets,
-follow the ★ markers on the minimap, and find all **6 landmarks**:
+## Taking the tour
 
-| Landmark | Where |
+Open `index.html` in a browser (or serve the folder — see below) and press
+**Start Exploring**. You begin on the waterfront promenade with the whole
+skyline in front of you. From there, follow the ★ markers on the minimap.
+There are six landmarks worth finding:
+
+| Landmark | Where you'll find it |
 |---|---|
-| ★ Central Tower | Downtown — the tallest spire |
-| ★ Harbor Museum | Old Town (northwest) |
-| ★ Union Station | Uptown (northeast) |
-| ★ Skyline Arena | Harbor District (southeast) |
-| ★ Willow Park | Garden District (west) |
-| ★ Neon Harbor | The waterfront (south) |
+| ★ Central Tower | Downtown — you can't miss the spire |
+| ★ Harbor Museum | Old Town, northwest |
+| ★ Union Station | Uptown, northeast |
+| ★ Skyline Arena | Harbor District, southeast |
+| ★ Willow Park | Garden District, west |
+| ★ Neon Harbor | The waterfront, south — right where you started |
 
-Walk up to a landmark (or press **E** / click near one) to read its info card.
-The HUD shows your current district and compass heading as you move.
+Walk up to one (or press **E** nearby) and you'll get its little guidebook
+card. The HUD keeps track of which district you're in and which way you're
+facing, and the discovery counter quietly keeps score: 6/6 means you've seen
+the whole town.
+
+My personal recommendation: find the tower first while it's light, then hit
+**N** somewhere up high and watch the windows come on.
 
 ## Controls
 
@@ -33,36 +46,31 @@ The HUD shows your current district and compass heading as you move.
 | **F** | Toggle fly mode |
 | **Space / C** | Fly up / down |
 | **E** or click | Read a nearby landmark |
-| **N** | Day / night toggle (windows light up at night) |
+| **N** | Day / night — the windows light up after dark |
 | **M** | Ambient city sound on/off |
 | Touch: left stick | Move |
 | Touch: drag right side | Look around |
 | On-screen buttons | Fly, Night, Sound |
 
-## Features
+## How the city is put together
 
-- **Procedural city** — seeded generation: 9×9 block grid, 130+ buildings with
-  varied heights/colors, downtown towers that taper toward the suburbs,
-  4 parks with trees, street lamps, a harbor waterfront, and moving traffic
-  (26 cars on real avenues).
-- **Custom WebGL engine** — merged static geometry (one draw call for the whole
-  city), procedural window grids in the fragment shader with per-building
-  lit-window patterns at night, distance fog, Lambert lighting, road markings
-  and sidewalks drawn in the ground shader, capped pixel ratio, resize-safe.
-- **Day/night cycle** — smooth transitions: sky, fog, sun/moon light, and
-  glowing windows + lamps after dark.
-- **Real collision** — circle-vs-AABB resolution (multi-pass) so you can walk
-  streets and alleys without clipping through buildings; fly mode lifts you
-  over the rooftops.
-- **Exploration HUD** — live minimap with landmark stars and player arrow,
-  compass with heading degrees, district names (Downtown, Old Town, Uptown,
-  Garden District, Harbor District, Waterfront), landmark info cards with a
-  6-landmark discovery counter.
-- **Ambient audio** — gentle WebAudio city hum (starts only after you press
-  the sound button; mutable).
-- **Mobile friendly** — virtual joystick + drag-look touch controls.
+The city is generated from a seed, so it's the same town every visit: a 9×9
+grid of blocks, 130-odd buildings that grow taller toward downtown and taper
+off toward the edges, four parks with trees, street lamps along the avenues,
+a harbor to the south, and 26 cars actually driving the streets. Walk into a
+building and you'll stop — collision is resolved properly, circle against
+each building's footprint, so alleys and sidewalks behave. Fly mode lifts you
+over the rooftops when you want the postcard view.
 
-## Run locally
+Under the hood it's a small custom WebGL engine. The whole city is merged
+into a single draw call, and the windows are procedural, drawn in the
+fragment shader with a per-building pattern so no two facades light up quite
+the same way at night. Roads, sidewalks, and dashed center lines live in the
+ground shader. There's distance fog, simple Lambert lighting, a capped pixel
+ratio so phones don't melt, and a gentle WebAudio city hum if you turn the
+sound on (it only ever starts after you ask it to).
+
+## Running it locally
 
 ```bash
 cd city-explorer
@@ -70,17 +78,26 @@ python3 -m http.server 8000
 # open http://localhost:8000
 ```
 
-Or simply open `index.html` directly in a browser — everything is inline.
+Or just open `index.html` directly — everything is inline.
 
 ## Tests
 
+The core logic (city generation, collision, movement, traffic, landmarks)
+lives in a DOM-free script block, so the test suite loads the actual shipped
+code out of `index.html` and exercises it headlessly:
+
 ```bash
-node tests/sim-test.js      # 17 headless tests of the shipped core logic
+node tests/sim-test.js      # 17 tests of the shipped core logic
 node tests/render-shot.js   # software-renders a proof frame to tests/screenshot.png
 ```
 
-The tests load the actual core code out of `index.html` and verify city
-generation determinism, non-overlapping buildings, collision, movement math,
-fly mode, traffic, landmark proximity, and zero external dependencies —
-including an 8,000-step random-walk simulation proving the player can never
-penetrate a building.
+The suite checks generation determinism, that no two buildings overlap,
+collision push-out, walk/sprint/fly math, traffic wrapping, and landmark
+proximity — including an 8,000-step random-walk simulation proving the
+player can never end up inside a building. That last test caught a real
+corner-case bug during development, which is exactly what it's for.
+
+## License
+
+Original code, written for this bounty. MIT-style use is fine. If you build
+your own town with it, send a postcard.
