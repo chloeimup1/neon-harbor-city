@@ -99,6 +99,8 @@ var ROADS = {
     {name:"Chapel Alley", axis:"x", at:-90, from:-162, to:-54, width:4.5}
   ],
   ring: {name:"Harbor Ring Road", half:168, width:16, lanes:4, corner:30},
+  medianGapHalf: 13.5,   // planted median stops this far from each crossing centre
+  refugePadW: 2.6, refugePadL: 7.5,   // curb refuge island where the zebra passes
   intersections: [
     {x:18, z:18, main:true},
     {x:-54, z:18, main:false},
@@ -487,14 +489,19 @@ function clampWalkingToLand(x, z){
 /* Zebra stripes for one lit crossing, split at the planted median so the
    crossing reads as two runs with a refuge island between them. */
 function crosswalkStripes(ix){
-  var W = ROADS.avenues[0].width, med = ROADS.avenues[0].median/2 + 0.7;
+  var W = ROADS.avenues[0].width;
+  /* Stripe runs end with clear margins on both sides: the inner stripe
+     edge stays clear of the refuge pad, and the stripe band stops short
+     of the planted median's tip at the crossing boundary. */
+  var inner = ROADS.refugePadW/2 + 0.55;      // inner stripe edge, clear of the pad
+  var band = W/2 + 2.75, depth = 3.0;         // band outer edge: 13.25 < median tip 13.5
   var out = [];
   [-1,1].forEach(function(sd){
     [-1,1].forEach(function(side){
       for(var i=0;i<3;i++){
-        var c = side*(med + 1.35 + i*2.7);
-        out.push({x:ix.x+c, z:ix.z+sd*(W/2+3.4), w:1.9, d:3.2});   // crossing the NS avenue
-        out.push({x:ix.x+sd*(W/2+3.4), z:ix.z+c, w:3.2, d:1.9});   // crossing the EW avenue
+        var c = side*(inner + 0.95 + i*2.55);
+        out.push({x:ix.x+c, z:ix.z+sd*band, w:1.9, d:depth});   // crossing the NS avenue
+        out.push({x:ix.x+sd*band, z:ix.z+c, w:depth, d:1.9});   // crossing the EW avenue
       }
     });
   });
@@ -651,14 +658,17 @@ if(gl) gl.getExtension("OES_element_index_uint");
 if(!gl){ document.getElementById("start").innerHTML = "<h1>WebGL unavailable</h1><p>Your browser could not create a WebGL context.</p>"; throw new Error("no webgl"); }
 
 /* aWin: x = has windows, y = per-building seed, z = facade style
-   (1 glass tower, 2 brick shopfront, 3 warehouse, 4 garden, 5 uptown) */
+   (1 glass tower, 2 brick shopfront, 3 warehouse, 4 garden, 5 uptown)
+   aFace: facade-local coords (u along the wall, v up from its base,
+   wall width, wall height to the eaves) so the window grid can be
+   fitted inside the wall rectangle instead of world space. */
 var VS = [
-"attribute vec3 aPos; attribute vec3 aNor; attribute vec3 aCol; attribute vec3 aWin;",
+"attribute vec3 aPos; attribute vec3 aNor; attribute vec3 aCol; attribute vec3 aWin; attribute vec4 aFace;",
 "uniform mat4 uMVP; uniform mat4 uModel; uniform vec3 uCam;",
-"varying vec3 vNor; varying vec3 vCol; varying vec3 vWin; varying vec3 vWorld; varying float vDist;",
+"varying vec3 vNor; varying vec3 vCol; varying vec3 vWin; varying vec3 vWorld; varying float vDist; varying vec4 vFace;",
 "void main(){",
 "  vec4 w = uModel * vec4(aPos,1.0);",
-"  vWorld = w.xyz; vNor = aNor; vCol = aCol; vWin = aWin;",
+"  vWorld = w.xyz; vNor = aNor; vCol = aCol; vWin = aWin; vFace = aFace;",
 "  vDist = distance(uCam, w.xyz);",
 "  gl_Position = uMVP * vec4(aPos,1.0);",
 "}"
@@ -666,7 +676,7 @@ var VS = [
 
 var FS = [
 "precision mediump float;",
-"varying vec3 vNor; varying vec3 vCol; varying vec3 vWin; varying vec3 vWorld; varying float vDist;",
+"varying vec3 vNor; varying vec3 vCol; varying vec3 vWin; varying vec3 vWorld; varying float vDist; varying vec4 vFace;",
 "uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmb; uniform vec3 uFogCol;",
 "uniform float uFogNear; uniform float uFogFar; uniform float uNight; uniform float uTime; uniform vec3 uTint;",
 "float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }",
@@ -675,14 +685,25 @@ var FS = [
 "  float diff = max(dot(n, normalize(uSunDir)), 0.0);",
 "  vec3 col = vCol * uTint * (uAmb + uSunCol*diff);",
 "  float style = vWin.z;",
-"  if(vWin.x > 0.5){",
-"    vec2 uv = abs(n.x) > 0.5 ? vec2(vWorld.z, vWorld.y) : vec2(vWorld.x, vWorld.y);",
-"    vec2 cell = style<1.5 ? vec2(2.1,3.5) : (style<2.5 ? vec2(3.0,3.6) : (style<3.5 ? vec2(4.6,4.4) : vec2(2.7,3.3)));",
-"    vec2 id = floor(uv/cell);",
-"    vec2 f = fract(uv/cell);",
-"    float win = step(0.26,f.x)*step(f.x,0.74)*step(0.28,f.y)*step(f.y,0.72);",
+"  if(vWin.x > 0.5 && vFace.z > 0.5){",
+"    // Fit the window grid inside the wall rectangle: whole cells only,",
+"    // centred, with the top row ending a full margin below the eaves —",
+"    // so panes are always clean rectangles, never clipped by a roofline.",
+"    vec2 cell = style<1.5 ? vec2(2.1,3.5) : (style<2.5 ? vec2(3.6,4.0) : (style<3.5 ? vec2(4.6,4.4) : (style<4.5 ? vec2(3.3,3.8) : vec2(2.9,3.6))));",
+"    float cols = max(1.0, floor((vFace.z-1.6)/cell.x));",
+"    float rows = max(1.0, floor((vFace.w-1.0)/cell.y));",
+"    float ox = (vFace.z - cols*cell.x)*0.5;",
+"    float oy = vFace.w - 1.0 - rows*cell.y;  // top row stops below the eaves",
+"    vec2 g = vec2((vFace.x-ox)/cell.x, (vFace.y-oy)/cell.y);",
+"    vec2 id = floor(g);",
+"    vec2 f = fract(g);",
+"    float inGrid = step(0.0,g.x)*step(g.x,cols)*step(0.0,g.y)*step(g.y,rows);",
+"    float win = inGrid * step(0.24,f.x)*step(f.x,0.76)*step(0.26,f.y)*step(f.y,0.74);",
+"    win *= 1.0 - 0.35*smoothstep(200.0, 340.0, vDist);",  // ease distant shimmer
 "    if(style>2.5 && style<3.5) win *= step(0.55, hash(id*3.1 + vWin.y));",  // warehouses: sparse high windows
-"    float lit = step(style<2.5?0.5:0.42, hash(id*1.7 + vWin.y*3.0));",
+"    // calmer lit pattern for houses: whole floors tend to light together",
+"    float rowLit = style<1.5 ? 1.0 : step(0.30, hash(vec2(id.y*1.3, vWin.y*0.7)));",
+"    float lit = step(style<2.5?0.5:0.42, hash(id*1.7 + vWin.y*3.0)) * rowLit;",
 "    vec3 glassDay = style<1.5 ? vec3(0.30,0.46,0.62) : vec3(0.22,0.33,0.46);",
 "    vec3 glassNight = mix(vec3(0.06,0.08,0.13), vec3(0.98,0.76,0.44)*(0.85+0.3*hash(id*2.3+vWin.y)), lit);",
 "    vec3 glass = mix(glassDay, glassNight, uNight);",
@@ -842,24 +863,33 @@ function viewMatrix(px,py,pz,yaw,pitch){
 }
 
 /* ---------- geometry builders (everything static merges into one mesh) ---------- */
-function Geo(){ this.pos=[]; this.nor=[]; this.col=[]; this.win=[]; this.idx=[]; this.n=0; }
-Geo.prototype.quad = function(a,b,c,d,n,col,win){
-  var self=this;
-  [a,b,c,d].forEach(function(v){ self.pos.push(v[0],v[1],v[2]); self.nor.push(n[0],n[1],n[2]); self.col.push(col[0],col[1],col[2]); self.win.push(win?win[0]:0, win?win[1]:0, win?win[2]:0); });
+function Geo(){ this.pos=[]; this.nor=[]; this.col=[]; this.win=[]; this.face=[]; this.idx=[]; this.n=0; }
+/* face (optional): {uv:[[u,v] x4], w:wallW, h:wallH} — facade-local
+   coords so the shader can fit whole window cells inside the wall. */
+Geo.prototype.quad = function(a,b,c,d,n,col,win,face){
+  var self=this, verts=[a,b,c,d];
+  verts.forEach(function(v,i){
+    self.pos.push(v[0],v[1],v[2]); self.nor.push(n[0],n[1],n[2]); self.col.push(col[0],col[1],col[2]); self.win.push(win?win[0]:0, win?win[1]:0, win?win[2]:0);
+    if(face) self.face.push(face.uv[i][0], face.uv[i][1], face.w, face.h); else self.face.push(0,0,0,0);
+  });
   this.idx.push(this.n, this.n+1, this.n+2, this.n, this.n+2, this.n+3);
   this.n += 4;
 };
 Geo.prototype.tri = function(a,b,c,n,col){
   var self=this;
-  [a,b,c].forEach(function(v){ self.pos.push(v[0],v[1],v[2]); self.nor.push(n[0],n[1],n[2]); self.col.push(col[0],col[1],col[2]); self.win.push(0,0,0); });
+  [a,b,c].forEach(function(v){ self.pos.push(v[0],v[1],v[2]); self.nor.push(n[0],n[1],n[2]); self.col.push(col[0],col[1],col[2]); self.win.push(0,0,0); self.face.push(0,0,0,0); });
   this.idx.push(this.n,this.n+1,this.n+2); this.n+=3;
 };
 Geo.prototype.box = function(x,y,z,w,h,d,col,win){
   var x0=x-w/2,x1=x+w/2,y0=y,y1=y+h,z0=z-d/2,z1=z+d/2;
-  this.quad([x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1],[0,0,1],col,win);
-  this.quad([x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0],[0,0,-1],col,win);
-  this.quad([x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1],[1,0,0],col,win);
-  this.quad([x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0],[-1,0,0],col,win);
+  var fW = win ? {uv:[[0,0],[w,0],[w,h],[0,h]], w:w, h:h} : null;
+  var bW = win ? {uv:[[w,0],[0,0],[0,h],[w,h]], w:w, h:h} : null;
+  var rW = win ? {uv:[[d,0],[0,0],[0,h],[d,h]], w:d, h:h} : null;
+  var lW = win ? {uv:[[0,0],[d,0],[d,h],[0,h]], w:d, h:h} : null;
+  this.quad([x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1],[0,0,1],col,win,fW);
+  this.quad([x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0],[0,0,-1],col,win,bW);
+  this.quad([x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1],[1,0,0],col,win,rW);
+  this.quad([x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0],[-1,0,0],col,win,lW);
   this.quad([x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0],[0,1,0],col,null);
 };
 /* gabled roof: ridge runs along the longer side */
@@ -903,6 +933,27 @@ Geo.prototype.cone = function(x,y,z,r,h,col,seg,rTop){
     }
   }
 };
+/* flattened ellipsoid puff (clouds): lat/long segments, soft shading
+   from the ellipsoid normal, underside tinted a touch grey-blue */
+Geo.prototype.puff = function(x,y,z,rx,ry,rz,col){
+  var LON=10, LAT=6, under=[0.80,0.85,0.94];
+  function pt(lon, lat){
+    var th=lon/LON*Math.PI*2, ph=-Math.PI/2 + lat/LAT*Math.PI;
+    var cp=Math.cos(ph);
+    return [x+Math.cos(th)*cp*rx, y+Math.sin(ph)*ry, z+Math.sin(th)*cp*rz];
+  }
+  function nrm(lon, lat){
+    var th=lon/LON*Math.PI*2, ph=-Math.PI/2 + lat/LAT*Math.PI, cp=Math.cos(ph);
+    var nx=Math.cos(th)*cp/rx, ny=Math.sin(ph)/ry, nz=Math.sin(th)*cp/rz;
+    var l=Math.sqrt(nx*nx+ny*ny+nz*nz)||1;
+    return [nx/l, ny/l, nz/l];
+  }
+  for(var la=0;la<LAT;la++) for(var lo=0;lo<LON;lo++){
+    var shade = la/LAT;   // 0 at the underside, 1 at the crown
+    var c=[under[0]+(col[0]-under[0])*shade, under[1]+(col[1]-under[1])*shade, under[2]+(col[2]-under[2])*shade];
+    this.quad(pt(lo,la), pt(lo+1,la), pt(lo+1,la+1), pt(lo,la+1), nrm(lo+0.5,la+0.5), c, null);
+  }
+};
 Geo.prototype.upload = function(){
   function buf(data, itemSize){
     var b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b);
@@ -911,7 +962,7 @@ Geo.prototype.upload = function(){
   }
   var ib=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(this.idx), gl.STATIC_DRAW);
-  return {pos:buf(this.pos,3), nor:buf(this.nor,3), col:buf(this.col,3), win:buf(this.win,3), idx:ib, count:this.idx.length};
+  return {pos:buf(this.pos,3), nor:buf(this.nor,3), col:buf(this.col,3), win:buf(this.win,3), face:buf(this.face,4), idx:ib, count:this.idx.length};
 };
 function bindGeo(g, prog, withWin){
   function attr(name, buf){
@@ -919,7 +970,7 @@ function bindGeo(g, prog, withWin){
     gl.bindBuffer(gl.ARRAY_BUFFER, buf.b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, buf.size, gl.FLOAT, false, 0, 0);
   }
   attr("aPos", g.pos); attr("aNor", g.nor); attr("aCol", g.col);
-  if(withWin) attr("aWin", g.win);
+  if(withWin){ attr("aWin", g.win); attr("aFace", g.face); }
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.idx);
 }
 
@@ -1150,9 +1201,9 @@ city.cranes.forEach(function(cr){
   /* median segments stop short of each lit crossing, leaving a refuge
      island (curb pad) where the zebra crossing passes through */
   function medianRun(axis){
-    var at=18, H=CITY.HALF, gaps=[-54,18,54];
+    var at=18, H=CITY.HALF, gaps=[-54,18,54], gapHalf=ROADS.medianGapHalf;
     var cuts=[-H];
-    gaps.forEach(function(g){ cuts.push(g-13.5, g+13.5); });
+    gaps.forEach(function(g){ cuts.push(g-gapHalf, g+gapHalf); });
     cuts.push(H);
     for(var i=0;i<cuts.length;i+=2){
       var a=cuts[i], b=cuts[i+1], len=b-a;
@@ -1161,8 +1212,8 @@ city.cranes.forEach(function(cr){
       else geoCity.box((a+b)/2,0,at,len,0.30,2.2,MED,null);
     }
     gaps.forEach(function(g){
-      if(axis==="z") geoCity.box(at,0,g,2.6,0.22,7.5,CURB,null);
-      else geoCity.box(g,0,at,7.5,0.22,2.6,CURB,null);
+      if(axis==="z") geoCity.box(at,0,g,ROADS.refugePadW,0.22,ROADS.refugePadL,CURB,null);
+      else geoCity.box(g,0,at,ROADS.refugePadL,0.22,ROADS.refugePadW,CURB,null);
     });
   }
   avenue("z"); avenue("x");
@@ -1307,11 +1358,15 @@ var geoBeam = new Geo();
 geoBeam.cone(0,0,0, 0.3, 85, [1.0,0.88,0.50], 8, 3.4); // narrow at the lamp, widening out over the bay
 var meshBeam = geoBeam.upload();
 
-/* clouds: soft white slabs that drift */
+/* clouds: overlapping flattened puffs merged into one mesh, drifting */
 var geoCloud = new Geo();
-geoCloud.box(0,0,0, 16,2.2,8, [0.97,0.98,1.0], null);
-geoCloud.box(5,1.2,1, 10,2.0,6, [0.97,0.98,1.0], null);
-geoCloud.box(-6,0.8,-1, 9,1.8,5, [0.95,0.96,0.99], null);
+geoCloud.puff(0,0,0, 7.0,2.2,4.5, [0.98,0.99,1.0]);
+geoCloud.puff(5.2,0.7,0.6, 4.6,1.8,3.4, [0.96,0.97,1.0]);
+geoCloud.puff(-5.2,0.5,-0.6, 4.3,1.7,3.2, [0.95,0.96,0.99]);
+geoCloud.puff(2.4,1.6,-1.0, 3.6,1.6,2.8, [1.0,1.0,1.0]);
+geoCloud.puff(-2.8,1.4,1.2, 3.2,1.5,2.6, [0.99,0.99,1.0]);
+geoCloud.puff(8.4,-0.3,-1.4, 2.8,1.2,2.2, [0.94,0.95,0.99]);
+geoCloud.puff(-8.6,-0.4,1.0, 2.6,1.1,2.0, [0.93,0.95,0.98]);
 var meshCloud = geoCloud.upload();
 </script>
 

@@ -136,7 +136,7 @@ script block, so the test suite loads the actual shipped code out of
 `index.html` and exercises it headlessly:
 
 ```bash
-node tests/sim-test.js      # 37 tests of the shipped core logic
+node tests/sim-test.js      # 39 tests of the shipped core logic
 node tests/render-shot.js   # software-renders a proof frame to tests/screenshot.png
 ```
 
