@@ -673,13 +673,54 @@ function stepBoats(boats, dt){
   return boats;
 }
 
-function carPosition(c){
+function carPosition(c, posOverride){
+  var pos = (typeof posOverride==="number" ? posOverride : c.pos);
   if(c.route==="ring"){
-    var p = ringPointAt(c.dir>0 ? c.pos : -c.pos, c.laneOffset);
+    var p = ringPointAt(c.dir>0 ? pos : -pos, c.laneOffset);
     return {x:p.x, z:p.z, rot: c.dir>0 ? p.rot : p.rot+Math.PI};
   }
-  return c.vertical ? {x:c.lane, z:c.pos, rot: c.dir>0?0:Math.PI}
-                    : {x:c.pos, z:c.lane, rot: c.dir>0?Math.PI/2:-Math.PI/2};
+  return c.vertical ? {x:c.lane, z:pos, rot: c.dir>0?0:Math.PI}
+                    : {x:pos, z:c.lane, rot: c.dir>0?Math.PI/2:-Math.PI/2};
+}
+
+/* Two clocks, kept apart on purpose. The town simulation only ever
+   advances in equal 1/60 slices, so walking speed, traffic lights and
+   car gaps behave identically on a 60 Hz laptop and a 144 Hz monitor —
+   a variable dt would quietly change the physics with the display.
+   Rendering runs at whatever rate the screen offers and blends between
+   the last two simulation states (alpha) so motion stays smooth.
+   The accumulator banks real elapsed time and spends it in whole steps;
+   if a hitch banks more than maxSteps worth, the excess is dropped
+   instead of spiralling into ever more catch-up work. */
+function createFixedLoop(stepDt, maxSteps){
+  var acc = 0;
+  return {
+    stepDt: stepDt,
+    dropped: 0,
+    advance: function(frameDt, stepFn){
+      if(!(frameDt > 0)) frameDt = 0;
+      acc += frameDt;
+      var steps = 0, EPS = 1e-9;
+      while(acc >= stepDt - EPS && steps < maxSteps){
+        stepFn(stepDt);
+        acc -= stepDt;
+        if(acc < 0 && acc > -EPS) acc = 0;
+        steps++;
+      }
+      if(acc >= stepDt - EPS){ this.dropped += acc; acc = 0; }
+      return {steps: steps, alpha: acc / stepDt};
+    }
+  };
+}
+/* Blend a wrapped position (car laps, boat drift) the short way round,
+   so a car crossing the wrap seam does not sweep across the whole map. */
+function interpWrapped(prev, curr, alpha, span){
+  var d = curr - prev;
+  if(span){
+    if(d > span/2) d -= span;
+    else if(d < -span/2) d += span;
+  } else if(Math.abs(d) > 50) return curr;
+  return prev + d * alpha;
 }
 
 if(typeof module!=="undefined" && module.exports){
@@ -691,7 +732,8 @@ if(typeof module!=="undefined" && module.exports){
     GROUND_COLS:GROUND_COLS, groundSurfaceAt:groundSurfaceAt, clampWalkingToLand:clampWalkingToLand,
     cellHash:cellHash, WINDOW_CELLS:WINDOW_CELLS, windowCellAt:windowCellAt, windowPaneColor:windowPaneColor,
     crosswalkStripes:crosswalkStripes, trafficLightHeads:trafficLightHeads,
-    stepCars:stepCars, stepBoats:stepBoats, carPosition:carPosition};
+    stepCars:stepCars, stepBoats:stepBoats, carPosition:carPosition,
+    createFixedLoop:createFixedLoop, interpWrapped:interpWrapped};
 }
 </script>
 
@@ -1651,9 +1693,23 @@ var DAY = {sky:[0.52,0.72,0.94], fog:[0.70,0.82,0.96], sun:[1.08,1.02,0.88], amb
 var NIGHT = {sky:[0.03,0.05,0.12], fog:[0.05,0.07,0.16], sun:[0.22,0.26,0.4], amb:[0.16,0.18,0.26], sunDir:[-0.3,0.7,-0.4]};
 
 var lastT = performance.now(), timeS = 0;
+/* fixed-step simulation (see createFixedLoop): prevSnap holds the state
+   before the most recent step so rendering can interpolate to the
+   current state with renderAlpha */
+var simLoop = createFixedLoop(1/60, 5);
+var renderAlpha = 0, prevSnap = null;
+function snapshotState(){
+  return {
+    px: player.x, py: player.y, pz: player.z,
+    cars: city.cars.map(function(c){ return c.pos; }),
+    boats: city.boats.map(function(b){ return b.x; }),
+    clouds: city.clouds.map(function(c){ return c.x; })
+  };
+}
 function frame(now){
   requestAnimationFrame(frame);
-  var dt = Math.min(0.05, (now-lastT)/1000); lastT = now; timeS += dt;
+  var rawDt = (now-lastT)/1000; lastT = now;
+  var dt = Math.min(0.05, rawDt);
   night += (nightTarget-night)*Math.min(1, dt*1.6);
 
   if(started){
@@ -1665,10 +1721,15 @@ function frame(now){
       up: !!keys.Space, down: !!keys.KeyC,
       sprint: !!(keys.ShiftLeft||keys.ShiftRight)
     };
-    stepPlayer(player, input, dt, city.buildings);
-    stepCars(city.cars, dt, timeS);
-    stepBoats(city.boats, dt);
-    city.clouds.forEach(function(cl){ cl.x += cl.drift*dt; if(cl.x>300) cl.x=-300; });
+    var simResult = simLoop.advance(Math.min(0.25, rawDt), function(step){
+      prevSnap = snapshotState();
+      stepPlayer(player, input, step, city.buildings);
+      timeS += step;
+      stepCars(city.cars, step, timeS);
+      stepBoats(city.boats, step);
+      city.clouds.forEach(function(cl){ cl.x += cl.drift*step; if(cl.x>300) cl.x=-300; });
+    });
+    renderAlpha = simResult.alpha;
 
     var d = districtAt(player.x, player.z);
     if(d!==lastDistrict){ lastDistrict=d; $("district").innerHTML="District: <b>"+d+"</b>"; }
@@ -1690,9 +1751,14 @@ function frame(now){
 
   var asp = canvas.width/Math.max(1,canvas.height);
   var proj = mPersp(1.15, asp, 0.1, 900);
-  var view = viewMatrix(player.x, player.y, player.z, player.yaw, player.pitch);
+  /* camera position interpolates between sim states; yaw/pitch stay at
+     their freshest mouse values so looking around never feels laggy */
+  var rpx = prevSnap ? lerp(prevSnap.px, player.x, renderAlpha) : player.x;
+  var rpy = prevSnap ? lerp(prevSnap.py, player.y, renderAlpha) : player.y;
+  var rpz = prevSnap ? lerp(prevSnap.pz, player.z, renderAlpha) : player.z;
+  var view = viewMatrix(rpx, rpy, rpz, player.yaw, player.pitch);
   var vp = mMul(proj, view);
-  var cam=[player.x,player.y,player.z];
+  var cam=[rpx,rpy,rpz];
 
   gl.useProgram(progG);
   gl.uniformMatrix4fv(UG.uMVP,false,vp); gl.uniform3fv(UG.uCam,cam);
@@ -1744,8 +1810,10 @@ function frame(now){
   });
 
   bindGeo(meshCar, progB, true);
-  city.cars.forEach(function(c){
-    var p=carPosition(c);
+  city.cars.forEach(function(c, ci){
+    var span = c.route==="ring" ? ringPointAt(0,0).perimeter : (CITY.HALF+10)*2;
+    var rpos = prevSnap ? interpWrapped(prevSnap.cars[ci], c.pos, renderAlpha, span) : c.pos;
+    var p=carPosition(c, rpos);
     var model=mMul(mTrans(p.x,0,p.z), mRotY(p.rot));
     gl.uniformMatrix4fv(UB.uModel,false,model);
     gl.uniform3fv(UB.uTint, c.color);
@@ -1755,9 +1823,10 @@ function frame(now){
 
   /* boats bobbing on the harbor swell */
   bindGeo(meshBoat, progB, true);
-  city.boats.forEach(function(bt){
+  city.boats.forEach(function(bt, bi){
     var bobY = 0.15 + Math.sin(timeS*1.1 + bt.phase)*0.22;
-    var model=mMul(mTrans(bt.x,bobY,bt.z), mMul(mRotY(bt.phase), mScale(bt.s,bt.s,bt.s)));
+    var bx = prevSnap ? interpWrapped(prevSnap.boats[bi], bt.x, renderAlpha, (CITY.HALF+60)*2) : bt.x;
+    var model=mMul(mTrans(bx,bobY,bt.z), mMul(mRotY(bt.phase), mScale(bt.s,bt.s,bt.s)));
     gl.uniformMatrix4fv(UB.uModel,false,model);
     gl.uniform3fv(UB.uTint, CONT_COLS[bt.col%CONT_COLS.length]);
     gl.uniformMatrix4fv(UB.uMVP,false,mMul(vp,model));
@@ -1767,8 +1836,9 @@ function frame(now){
   /* clouds drifting over the rooftops */
   bindGeo(meshCloud, progB, true);
   gl.uniform3fv(UB.uTint,[1,1,1]);
-  city.clouds.forEach(function(cl){
-    var model=mMul(mTrans(cl.x,cl.y,cl.z), mScale(cl.s/10,1,cl.s/10));
+  city.clouds.forEach(function(cl, cli){
+    var cx = prevSnap ? interpWrapped(prevSnap.clouds[cli], cl.x, renderAlpha, 600) : cl.x;
+    var model=mMul(mTrans(cx,cl.y,cl.z), mScale(cl.s/10,1,cl.s/10));
     gl.uniformMatrix4fv(UB.uModel,false,model);
     gl.uniformMatrix4fv(UB.uMVP,false,mMul(vp,model));
     gl.drawElements(gl.TRIANGLES, meshCloud.count, gl.UNSIGNED_INT, 0);
